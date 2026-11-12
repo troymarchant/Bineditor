@@ -1,0 +1,6 @@
+{
+  "name": "HexBin",
+  "description": "Read, inspect, edit, and write .bin and binary files with hex viewer, data inspector, and checksums.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
