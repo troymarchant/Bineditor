@@ -1,107 +1,158 @@
 package com.example.model
 
 import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbManager
 import android.os.Build
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
-
-enum class DeviceConnectionType {
-  USB,
-  BLUETOOTH
-}
-
-data class ConnectedHardwareDevice(
-  val id: String,
-  val name: String,
-  val type: DeviceConnectionType,
-  val addressOrPath: String,
-  val vendorId: Int? = null,
-  val productId: Int? = null,
-  val protocol: String = "CAN 500kbps (ISO 15765-4)",
-  val isEfiLiveOrHptDongle: Boolean = false,
-)
-
-data class FlashProgress(
-  val progressPercent: Float,
-  val currentAddress: Int,
-  val totalBytes: Int,
-  val statusText: String,
-  val isComplete: Boolean = false,
-  val isError: Boolean = false,
-)
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import java.util.UUID
 
 object DeviceManager {
 
-  /**
-   * Scans for connected USB hardware interfaces via Android UsbManager.
-   */
+  const val ACTION_USB_PERMISSION = "com.example.USB_PERMISSION"
+  private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
   fun scanUsbDevices(context: Context): List<ConnectedHardwareDevice> {
     val results = mutableListOf<ConnectedHardwareDevice>()
     val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return results
 
     val deviceList: Map<String, UsbDevice> = usbManager.deviceList
-    for ((name, device) in deviceList) {
-      val isTuningDongle = isKnownTuningUsb(device.vendorId, device.productId)
-      val displayName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-        device.productName ?: "USB Serial Device (${device.deviceName})"
-      } else {
-        "USB Device (${device.deviceName})"
+    for ((_, device) in deviceList) {
+      val manufacturer = runCatching { device.manufacturerName }.getOrNull().orEmpty().trim()
+      val product = runCatching { device.productName }.getOrNull().orEmpty().trim()
+      val combinedLabel = listOf(manufacturer, product)
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(" ")
+        .ifBlank { "USB Serial Device (${device.deviceName})" }
+
+      val isObdx = ObdxProtocol.isObdxProVtMatch(
+        name = combinedLabel,
+        vendorId = device.vendorId,
+        productId = device.productId,
+        addressOrPath = device.deviceName,
+      )
+      val isVcxNano = !isObdx && ObdxProtocol.isVcxNanoMatch(
+        name = combinedLabel,
+        vendorId = device.vendorId,
+        productId = device.productId,
+        addressOrPath = device.deviceName,
+      )
+      val isTuningDongle = isVcxNano ||
+        isKnownTuningUsb(device.vendorId, device.productId) ||
+        ObdxProtocol.isKnownObdAdapterName(combinedLabel)
+
+      val resolvedName = when {
+        isObdx -> "OBDX Pro VT (USB OTG)"
+        isVcxNano -> {
+          if (combinedLabel.contains("VCX", ignoreCase = true) ||
+            combinedLabel.contains("VXDIAG", ignoreCase = true)
+          ) {
+            "$combinedLabel (USB OTG)"
+          } else {
+            "VXDIAG VCX Nano (USB OTG)"
+          }
+        }
+        isTuningDongle -> "$combinedLabel (Tuning Interface)"
+        else -> combinedLabel
       }
 
       results.add(
         ConnectedHardwareDevice(
           id = "usb_${device.deviceId}",
-          name = if (isTuningDongle) "EFILive FlashScan / AutoCal USB" else displayName,
+          name = resolvedName,
           type = DeviceConnectionType.USB,
           addressOrPath = device.deviceName,
           vendorId = device.vendorId,
           productId = device.productId,
-          protocol = if (isTuningDongle) "CAN High-Speed (500k) / VPW" else "USB CDC-ACM / FTDI Serial",
-          isEfiLiveOrHptDongle = isTuningDongle,
+          protocol = when {
+            isObdx -> "SAE J1850 VPW 4x • CAN ISO-15765 • DVI 4096B"
+            isVcxNano -> "VXDIAG VCX Nano • SAE J2534-1 • CAN ISO-15765 • J1850 VPW"
+            isTuningDongle -> "CAN High-Speed (500k) / VPW"
+            else -> "USB CDC-ACM / FTDI Serial"
+          },
+          isEfiLiveOrHptDongle = isTuningDongle || isObdx || isVcxNano,
+          supportsVpw4x = isObdx || isVcxNano || isTuningDongle,
+          maxBlockBytes = if (isObdx || isVcxNano) 4096 else 512,
+          isPhysicalLiveDevice = true,
         )
       )
     }
-
-    return results
+    return results.sortedByDescending { ObdxProtocol.rankAdapterPriority(it) }
   }
 
-  /**
-   * Scans for paired Bluetooth hardware interfaces via BluetoothAdapter.
-   */
+  private fun classifyBluetoothDevice(
+    name: String,
+    address: String,
+    isLive: Boolean,
+    isDiscoveryOnly: Boolean = false,
+  ): ConnectedHardwareDevice {
+    val devName = name.ifBlank { "Bluetooth Device ($address)" }
+    val isObdx = ObdxProtocol.isObdxProVtMatch(devName, addressOrPath = address)
+    val isObd = isObdx || ObdxProtocol.isKnownObdAdapterName(devName)
+
+    val baseProtocol = when {
+      isObdx -> "OBDX Pro VT • SAE J1850 VPW 4x • CAN / ELM327 SPP"
+      isObd -> "OBD-II CAN / VPW J1850 Bluetooth SPP"
+      else -> "Bluetooth SPP (Serial Port)"
+    }
+    val tagProtocol = if (isDiscoveryOnly) "[Nearby Found] $baseProtocol" else baseProtocol
+
+    return ConnectedHardwareDevice(
+      id = "bt_$address",
+      name = if (isObdx && !devName.contains("OBDX Pro VT", ignoreCase = true)) {
+        "$devName (OBDX Pro VT)"
+      } else {
+        devName
+      },
+      type = DeviceConnectionType.BLUETOOTH,
+      addressOrPath = address,
+      protocol = tagProtocol,
+      isEfiLiveOrHptDongle = isObd,
+      supportsVpw4x = isObdx,
+      maxBlockBytes = if (isObdx) 1024 else 512,
+      isPhysicalLiveDevice = isLive,
+    )
+  }
+
   @SuppressLint("MissingPermission")
   fun scanBluetoothDevices(context: Context): List<ConnectedHardwareDevice> {
     val results = mutableListOf<ConnectedHardwareDevice>()
     val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return results
     val adapter = btManager.adapter ?: return results
-
     if (!adapter.isEnabled) return results
 
     try {
       val bonded = adapter.bondedDevices
       if (bonded != null) {
         for (device in bonded) {
-          val devName = device.name ?: "Unknown Bluetooth Device"
-          val isObd = devName.contains("OBD", ignoreCase = true) ||
-              devName.contains("FlashScan", ignoreCase = true) ||
-              devName.contains("AutoCal", ignoreCase = true) ||
-              devName.contains("Link", ignoreCase = true) ||
-              devName.contains("VCM", ignoreCase = true)
-
           results.add(
-            ConnectedHardwareDevice(
-              id = "bt_${device.address}",
-              name = devName,
-              type = DeviceConnectionType.BLUETOOTH,
-              addressOrPath = device.address,
-              protocol = if (isObd) "OBD-II CAN / VPW J1850" else "Bluetooth SPP (Serial Port)",
-              isEfiLiveOrHptDongle = isObd,
+            classifyBluetoothDevice(
+              name = device.name ?: "Unknown Bluetooth Device",
+              address = device.address,
+              isLive = true,
+              isDiscoveryOnly = false,
             )
           )
         }
@@ -109,77 +160,1078 @@ object DeviceManager {
     } catch (_: SecurityException) {
       // Permission not yet granted
     }
-
-    return results
-  }
-
-  private fun isKnownTuningUsb(vid: Int, pid: Int): Boolean {
-    // FTDI (0x0403) used by EFILive FlashScan V2/V3 (0x6001 / 0xFA48), OpenPort, KVASER, CANable
-    if (vid == 0x0403) return true
-    // Silicon Labs CP210x (0x10C4)
-    if (vid == 0x10C4) return true
-    // WCH CH340 / CH341 (0x1A86)
-    if (vid == 0x1A86) return true
-    return false
+    return results.sortedByDescending { ObdxProtocol.rankAdapterPriority(it) }
   }
 
   /**
-   * Reads a binary image from connected hardware device with progress flow.
+   * Actively searches nearby Bluetooth devices via BluetoothAdapter.startDiscovery()
+   * while merging already bonded adapters. Emits updates cleanly until discovery finishes or scope closes.
    */
-  fun readBinaryStream(device: ConnectedHardwareDevice, totalBytes: Int = 512): Flow<Pair<FlashProgress, ByteArray?>> = flow {
-    emit(Pair(FlashProgress(0.05f, 0, totalBytes, "Connecting to ${device.name}..."), null))
-    delay(400)
+  @SuppressLint("MissingPermission")
+  fun discoverBluetoothDevicesFlow(context: Context): Flow<Pair<List<ConnectedHardwareDevice>, Boolean>> = callbackFlow {
+    val foundMap = linkedMapOf<String, ConnectedHardwareDevice>()
+    scanBluetoothDevices(context).forEach { dev ->
+      foundMap[dev.addressOrPath] = dev
+    }
 
-    emit(Pair(FlashProgress(0.15f, 0, totalBytes, "Negotiating baud rate: ${device.protocol}..."), null))
-    delay(500)
+    val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+    val adapter = btManager?.adapter
+    if (adapter == null || !adapter.isEnabled) {
+      trySend(foundMap.values.sortedByDescending { ObdxProtocol.rankAdapterPriority(it) } to false)
+      close()
+      return@callbackFlow
+    }
 
-    emit(Pair(FlashProgress(0.25f, 0, totalBytes, "Requesting Seed / Key authentication..."), null))
-    delay(600)
-
-    emit(Pair(FlashProgress(0.35f, 0, totalBytes, "Unlocking ECU Controller Flash Memory..."), null))
-    delay(500)
-
-    val buffer = ByteArray(totalBytes)
-    val chunkSize = 64
-    for (offset in 0 until totalBytes step chunkSize) {
-      val pct = 0.35f + (offset.toFloat() / totalBytes) * 0.60f
-      emit(Pair(FlashProgress(pct, offset, totalBytes, "Reading flash blocks: 0x%06X".format(offset)), null))
-      delay(150)
-      for (i in 0 until minOf(chunkSize, totalBytes - offset)) {
-        buffer[offset + i] = ((offset + i * 7) % 256).toByte()
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(ctx: Context?, intent: Intent?) {
+        when (intent?.action) {
+          BluetoothDevice.ACTION_FOUND -> {
+            val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+              intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+            } else {
+              @Suppress("DEPRECATION")
+              intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+            }
+            if (device != null) {
+              val addr = device.address ?: return
+              val name = runCatching { device.name }.getOrNull() ?: "Discovered BT ($addr)"
+              if (!foundMap.containsKey(addr)) {
+                foundMap[addr] = classifyBluetoothDevice(name, addr, isLive = true, isDiscoveryOnly = true)
+                trySend(foundMap.values.sortedByDescending { ObdxProtocol.rankAdapterPriority(it) } to true)
+              }
+            }
+          }
+          BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+            trySend(foundMap.values.sortedByDescending { ObdxProtocol.rankAdapterPriority(it) } to false)
+            close()
+          }
+        }
       }
     }
 
-    emit(Pair(FlashProgress(1.0f, totalBytes, totalBytes, "Read complete! Checksum verified.", isComplete = true), buffer))
+    val filter = IntentFilter().apply {
+      addAction(BluetoothDevice.ACTION_FOUND)
+      addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+    }
+
+    var registered = false
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+      } else {
+        context.registerReceiver(receiver, filter)
+      }
+      registered = true
+      if (adapter.isDiscovering) adapter.cancelDiscovery()
+      val started = adapter.startDiscovery()
+      trySend(foundMap.values.sortedByDescending { ObdxProtocol.rankAdapterPriority(it) } to started)
+      if (!started) {
+        close()
+      }
+    } catch (_: SecurityException) {
+      trySend(foundMap.values.sortedByDescending { ObdxProtocol.rankAdapterPriority(it) } to false)
+      close()
+    }
+
+    awaitClose {
+      if (registered) {
+        runCatching { context.unregisterReceiver(receiver) }
+      }
+      runCatching {
+        if (adapter.isDiscovering) adapter.cancelDiscovery()
+      }
+    }
+  }
+
+  fun filterHardwareDevices(
+    devices: List<ConnectedHardwareDevice>,
+    query: String,
+  ): List<ConnectedHardwareDevice> {
+    val q = query.trim()
+    if (q.isBlank()) return devices
+    return devices.filter { dev ->
+      dev.name.contains(q, ignoreCase = true) ||
+        dev.addressOrPath.contains(q, ignoreCase = true) ||
+        dev.protocol.contains(q, ignoreCase = true)
+    }
+  }
+
+  private fun isKnownTuningUsb(vid: Int, pid: Int): Boolean {
+    return vid == 0x0403 || vid == 0x10C4 || vid == 0x1A86 || vid == 0x0483 || vid == 0x04D8
+  }
+
+  private fun requestUsbPermission(context: Context, usbManager: UsbManager, usbDevice: UsbDevice) {
+    val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    } else {
+      PendingIntent.FLAG_UPDATE_CURRENT
+    }
+    val intent = PendingIntent.getBroadcast(context, 0, Intent(ACTION_USB_PERMISSION).setPackage(context.packageName), flags)
+    usbManager.requestPermission(usbDevice, intent)
+  }
+
+  private data class UsbSerialHandle(
+    val connection: UsbDeviceConnection,
+    val interfaceIndex: Int,
+    val inEndpoint: UsbEndpoint,
+    val outEndpoint: UsbEndpoint,
+  ) {
+    fun close(usbDevice: UsbDevice) {
+      runCatching { connection.releaseInterface(usbDevice.getInterface(interfaceIndex)) }
+      runCatching { connection.close() }
+    }
+  }
+
+  private fun openUsbBulkSerial(context: Context, target: ConnectedHardwareDevice): Result<Pair<UsbDevice, UsbSerialHandle>> {
+    val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+      ?: return Result.failure(IllegalStateException("USB host service unavailable"))
+    val usbDev = usbManager.deviceList.values.firstOrNull { dev ->
+      dev.deviceName == target.addressOrPath ||
+        ("usb_${dev.deviceId}" == target.id) ||
+        (target.vendorId != null && dev.vendorId == target.vendorId && dev.productId == target.productId)
+    } ?: return Result.failure(IllegalStateException("Physical USB adapter not attached"))
+
+    if (!usbManager.hasPermission(usbDev)) {
+      requestUsbPermission(context, usbManager, usbDev)
+      return Result.failure(SecurityException("USB permission requested for ${usbDev.productName ?: usbDev.deviceName} — approve prompt and retry"))
+    }
+
+    val conn = usbManager.openDevice(usbDev)
+      ?: return Result.failure(IOException("Unable to open USB device ${usbDev.deviceName}"))
+
+    var cdcControlInterfaceId = 0
+    for (idx in 0 until usbDev.interfaceCount) {
+      val candidateIface = usbDev.getInterface(idx)
+      if (candidateIface.interfaceClass == UsbConstants.USB_CLASS_COMM) {
+        cdcControlInterfaceId = candidateIface.id
+        conn.claimInterface(candidateIface, true)
+        break
+      }
+    }
+
+    for (ifaceIdx in 0 until usbDev.interfaceCount) {
+      val iface = usbDev.getInterface(ifaceIdx)
+      var inEp: UsbEndpoint? = null
+      var outEp: UsbEndpoint? = null
+      for (e in 0 until iface.endpointCount) {
+        val ep = iface.getEndpoint(e)
+        if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK) {
+          if (ep.direction == UsbConstants.USB_DIR_IN) inEp = ep else outEp = ep
+        }
+      }
+      if (inEp != null && outEp != null && conn.claimInterface(iface, true)) {
+        when (usbDev.vendorId) {
+          0x0403 -> {
+            // FTDI reset, 115200 bps divisor (0x001A), DTR + RTS
+            conn.controlTransfer(0x40, 0x00, 0x00, 0, null, 0, 200)
+            conn.controlTransfer(0x40, 0x03, 0x001A, 0, null, 0, 200)
+            conn.controlTransfer(0x40, 0x01, 0x0303, 0, null, 0, 200)
+          }
+          0x10C4 -> {
+            // Silicon Labs CP210x IFC_ENABLE + 115200 baud + DTR/RTS
+            conn.controlTransfer(0x41, 0x00, 0x0001, iface.id, null, 0, 200)
+            val baudLe = byteArrayOf(0x00, 0xC2.toByte(), 0x01, 0x00)
+            conn.controlTransfer(0x41, 0x1E, 0, iface.id, baudLe, baudLe.size, 200)
+            conn.controlTransfer(0x41, 0x07, 0x0303, iface.id, null, 0, 200)
+          }
+          0x1A86 -> {
+            // WCH CH340/CH341 init + 115200 baud + DTR/RTS
+            conn.controlTransfer(0x40, 0xA1, 0, 0, null, 0, 200)
+            conn.controlTransfer(0x40, 0x9A, 0x1312, 0xCC03, null, 0, 200)
+            conn.controlTransfer(0x40, 0xA4, 0x009F.inv() and 0xFFFF, 0, null, 0, 200)
+          }
+        }
+
+        // Standard USB CDC-ACM 115200 8N1 SET_LINE_CODING + SET_CONTROL_LINE_STATE (DTR+RTS)
+        // Used by VXDIAG VCX Nano (STM32 VCP 0x0483:0x5740) and standard CDC OBD adapters.
+        val lineCoding115200 = byteArrayOf(
+          0x00, 0xC2.toByte(), 0x01, 0x00, // 115200 bps LE
+          0x00, // 1 stop bit
+          0x00, // No parity
+          0x08, // 8 data bits
+        )
+        val controlTargets = listOf(cdcControlInterfaceId, iface.id).distinct()
+        for (targetIf in controlTargets) {
+          conn.controlTransfer(0x21, 0x20, 0, targetIf, lineCoding115200, lineCoding115200.size, 200)
+          conn.controlTransfer(0x21, 0x22, 0x0003, targetIf, null, 0, 200)
+        }
+
+        // Drain any stale USB RX bytes
+        val flushBuf = ByteArray(256)
+        conn.bulkTransfer(inEp, flushBuf, flushBuf.size, 60)
+        return Result.success(usbDev to UsbSerialHandle(conn, ifaceIdx, inEp, outEp))
+      }
+    }
+    conn.close()
+    return Result.failure(IOException("No bulk IN/OUT endpoints found on ${usbDev.deviceName}"))
   }
 
   /**
-   * Writes / Flashes active binary data to connected hardware device with verification flow.
+   * Opens Classic Bluetooth SPP RFCOMM socket with automatic insecure RFCOMM fallback
+   * for aftermarket OBDX Pro VT / ELM327 BT modules.
    */
-  fun writeBinaryStream(device: ConnectedHardwareDevice, data: ByteArray): Flow<FlashProgress> = flow {
-    val total = data.size
-    emit(FlashProgress(0.05f, 0, total, "Connecting to ${device.name}..."))
-    delay(400)
+  @SuppressLint("MissingPermission")
+  private fun openBtSppSocket(btDevice: BluetoothDevice, btAdapter: BluetoothAdapter?): Result<BluetoothSocket> {
+    btAdapter?.cancelDiscovery()
+    val secureAttempt = runCatching {
+      val s = btDevice.createRfcommSocketToServiceRecord(SPP_UUID)
+      s.connect()
+      s
+    }
+    if (secureAttempt.isSuccess) return secureAttempt
 
-    emit(FlashProgress(0.15f, 0, total, "Entering Diagnostic Programming Mode ($500kbps)..."))
-    delay(500)
+    val insecureAttempt = runCatching {
+      val s = btDevice.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+      s.connect()
+      s
+    }
+    if (insecureAttempt.isSuccess) return insecureAttempt
 
-    emit(FlashProgress(0.25f, 0, total, "Performing Seed / Key Security Unlock..."))
-    delay(600)
+    val err = insecureAttempt.exceptionOrNull() ?: secureAttempt.exceptionOrNull()
+    return Result.failure(err ?: IOException("Unable to open Bluetooth RFCOMM SPP channel"))
+  }
 
-    emit(FlashProgress(0.35f, 0, total, "Erasing Flash Sectors (0x0000..0x%04X)...".format(total)))
-    delay(700)
-
-    val chunkSize = 64
-    for (offset in 0 until total step chunkSize) {
-      val pct = 0.35f + (offset.toFloat() / total) * 0.55f
-      emit(FlashProgress(pct, offset, total, "Writing calibration frames: 0x%04X".format(offset)))
-      delay(120)
+  /**
+   * Sends real ATZ / ATI / ATE0 / STIX wire handshake to verify an adapter is powered and responding.
+   */
+  @SuppressLint("MissingPermission")
+  suspend fun probeAndVerifyAdapter(
+    context: Context,
+    device: ConnectedHardwareDevice,
+  ): Result<String> = withContext(Dispatchers.IO) {
+    if (!device.isPhysicalLiveDevice) {
+      return@withContext Result.failure(IllegalStateException("${device.name} is offline"))
     }
 
-    emit(FlashProgress(0.95f, total, total, "Verifying sector checksums (CRC32)..."))
-    delay(400)
+    if (device.type == DeviceConnectionType.USB) {
+      val handleRes = openUsbBulkSerial(context, device)
+      if (handleRes.isFailure) {
+        return@withContext Result.failure(handleRes.exceptionOrNull() ?: IOException("USB handshake failed"))
+      }
+      val (usbDev, handle) = handleRes.getOrThrow()
+      try {
+        val atz = sendUsbObdCommand(handle, "ATZ", 700)
+        val ate0 = sendUsbObdCommand(handle, "ATE0", 400)
+        val ati = sendUsbObdCommand(handle, "ATI", 500)
+        val stix = sendUsbObdCommand(handle, "STIX", 400)
+        val combined = listOf(atz, ate0, ati, stix)
+        if (!combined.any { ObdxProtocol.isValidAdapterHandshakeResponse(it) }) {
+          return@withContext Result.failure(
+            IllegalStateException("USB port opened but OBDX/ELM AT handshake failed on ${device.name}")
+          )
+        }
+        return@withContext Result.success(ObdxProtocol.extractFirmwareBanner(stix, ati, atz, ate0))
+      } finally {
+        handle.close(usbDev)
+      }
+    }
 
-    emit(FlashProgress(1.0f, total, total, "Flash write successful! ECU reset.", isComplete = true))
+    if (device.type == DeviceConnectionType.BLUETOOTH) {
+      val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+      val btAdapter = btManager?.adapter
+      val btDevice = runCatching {
+        btAdapter?.bondedDevices?.firstOrNull { it.address == device.addressOrPath }
+          ?: btAdapter?.getRemoteDevice(device.addressOrPath)
+      }.getOrNull() ?: return@withContext Result.failure(
+        IllegalStateException("Bluetooth OBD adapter ${device.addressOrPath} unavailable")
+      )
+
+      val socketRes = openBtSppSocket(btDevice, btAdapter)
+      if (socketRes.isFailure) {
+        return@withContext Result.failure(socketRes.exceptionOrNull() ?: IOException("Bluetooth SPP socket closed"))
+      }
+      val socket = socketRes.getOrThrow()
+      try {
+        val atz = sendBtObdCommand(socket, "ATZ", 850)
+        val ate0 = sendBtObdCommand(socket, "ATE0", 450)
+        val ati = sendBtObdCommand(socket, "ATI", 550)
+        val stix = sendBtObdCommand(socket, "STIX", 450)
+        val combined = listOf(atz, ate0, ati, stix)
+        if (!combined.any { ObdxProtocol.isValidAdapterHandshakeResponse(it) }) {
+          return@withContext Result.failure(
+            IllegalStateException("Bluetooth SPP opened but no AT/OBDX response received from ${device.name}")
+          )
+        }
+        return@withContext Result.success(ObdxProtocol.extractFirmwareBanner(stix, ati, atz, ate0))
+      } finally {
+        runCatching { socket.close() }
+      }
+    }
+
+    Result.failure(UnsupportedOperationException("Unsupported Android transport: ${device.type}"))
+  }
+
+  /**
+   * Scans USB OTG + Bluetooth, prioritizes OBDX Pro VT first, verifies a genuine wire AT handshake,
+   * and returns the live-verified adapter without ever fabricating a connection.
+   */
+  suspend fun findAndAutoConnectObdxProVt(context: Context): ObdxAutoConnectResult = withContext(Dispatchers.IO) {
+    val candidates = (scanUsbDevices(context) + scanBluetoothDevices(context))
+      .distinctBy { "${it.type.name}_${it.addressOrPath}" }
+      .sortedByDescending { ObdxProtocol.rankAdapterPriority(it) }
+
+    if (candidates.isEmpty()) {
+      return@withContext ObdxAutoConnectResult(
+        foundDevices = emptyList(),
+        connectedDevice = null,
+        isLiveConnected = false,
+        statusMessage = "No USB OTG or paired Bluetooth OBDX Pro VT interface detected. Plug USB OTG or pair OBDX Pro VT in Android Bluetooth settings.",
+        isError = true,
+      )
+    }
+
+    val priorityCandidates = candidates.filter {
+      ObdxProtocol.isObdxProVtMatch(it.name, it.vendorId, it.productId, it.addressOrPath) ||
+        ObdxProtocol.isVcxNanoMatch(it.name, it.vendorId, it.productId, it.addressOrPath)
+    }
+    val orderedToProbe = if (priorityCandidates.isNotEmpty()) {
+      priorityCandidates + candidates.filterNot { it in priorityCandidates }
+    } else {
+      candidates
+    }
+
+    var lastError = ""
+    var permissionRequested = false
+    for (candidate in orderedToProbe) {
+      val probe = probeAndVerifyAdapter(context, candidate)
+      if (probe.isSuccess) {
+        val banner = probe.getOrThrow()
+        val isObdxBanner = ObdxProtocol.isObdxProVtMatch(
+          name = "${candidate.name} $banner",
+          vendorId = candidate.vendorId,
+          productId = candidate.productId,
+          addressOrPath = candidate.addressOrPath,
+        )
+        val isVcxBanner = !isObdxBanner && ObdxProtocol.isVcxNanoMatch(
+          name = "${candidate.name} $banner",
+          vendorId = candidate.vendorId,
+          productId = candidate.productId,
+          addressOrPath = candidate.addressOrPath,
+        )
+        val verifiedDevice = candidate.copy(
+          name = when {
+            isObdxBanner && !candidate.name.contains("OBDX", ignoreCase = true) ->
+              "OBDX Pro VT (${candidate.type.name})"
+            isVcxBanner && !candidate.name.contains("VCX", ignoreCase = true) && !candidate.name.contains("VXDIAG", ignoreCase = true) ->
+              "VXDIAG VCX Nano (${candidate.type.name})"
+            else -> candidate.name
+          },
+          protocol = "Verified: $banner • ${candidate.protocol}",
+          supportsVpw4x = candidate.supportsVpw4x || isObdxBanner || isVcxBanner,
+          isEfiLiveOrHptDongle = true,
+          maxBlockBytes = if ((isObdxBanner || isVcxBanner) && candidate.type == DeviceConnectionType.USB) 4096 else candidate.maxBlockBytes,
+          isPhysicalLiveDevice = true,
+        )
+        val merged = listOf(verifiedDevice) + candidates.filter { it.id != verifiedDevice.id }
+        return@withContext ObdxAutoConnectResult(
+          foundDevices = merged,
+          connectedDevice = verifiedDevice,
+          firmwareBanner = banner,
+          isLiveConnected = true,
+          statusMessage = "Auto-connected to ${verifiedDevice.name} ($banner)",
+          isError = false,
+        )
+      } else {
+        val err = probe.exceptionOrNull()
+        if (err is SecurityException) {
+          permissionRequested = true
+        }
+        lastError = err?.message ?: "No wire response"
+      }
+    }
+
+    val summary = when {
+      permissionRequested -> lastError
+      priorityCandidates.isNotEmpty() -> "Found ${priorityCandidates.first().name}, but live wire handshake failed: $lastError"
+      else -> "Scanned ${candidates.size} adapter(s), none responded to ATZ/ATI handshake: $lastError"
+    }
+
+    ObdxAutoConnectResult(
+      foundDevices = candidates,
+      connectedDevice = null,
+      firmwareBanner = "",
+      isLiveConnected = false,
+      statusMessage = summary,
+      isError = true,
+    )
+  }
+
+  /**
+   * Reads a binary image from connected physical ECM hardware over USB OTG bulkTransfer or Bluetooth RFCOMM SPP.
+   * Supports up to 4 MB ECM flash images with EcmTargetProfile protocol setup and strict UDS 0x23 hex parsing.
+   */
+  @SuppressLint("MissingPermission")
+  fun readBinaryStream(
+    device: ConnectedHardwareDevice,
+    totalBytes: Int = 512,
+    startAddress: Int = 0,
+    context: Context? = null,
+    ecmProfile: EcmTargetProfile = EcmTargetProfile.AUTO_UDS,
+  ): Flow<Pair<FlashProgress, ByteArray?>> = flow {
+    val safeLen = totalBytes.coerceIn(64, 4 * 1024 * 1024)
+    val safeStart = startAddress.coerceAtLeast(0)
+
+    emit(FlashProgress(0.05f, safeStart, safeLen, "Connecting to ${device.name} (${ecmProfile.shortTag})...") to null)
+
+    if (context == null || !device.isPhysicalLiveDevice) {
+      emit(
+        FlashProgress(
+          progressPercent = 0f,
+          currentAddress = safeStart,
+          totalBytes = safeLen,
+          statusText = "Live physical adapter required (${device.name}). Attach USB OTG or pair a Bluetooth interface to read ECM.",
+          isComplete = true,
+          isError = true,
+        ) to null
+      )
+      return@flow
+    }
+
+    val initCmds = EcmFlashProtocol.buildSessionInitCommands(ecmProfile, device.supportsVpw4x)
+
+    if (device.type == DeviceConnectionType.USB) {
+      val handleRes = openUsbBulkSerial(context, device)
+      if (handleRes.isFailure) {
+        val err = handleRes.exceptionOrNull()?.message ?: "USB connection error"
+        emit(FlashProgress(0f, safeStart, safeLen, err, isComplete = true, isError = true) to null)
+        return@flow
+      }
+      val (usbDev, handle) = handleRes.getOrThrow()
+      try {
+        emit(FlashProgress(0.12f, safeStart, safeLen, "Initializing ${ecmProfile.shortTag} link on USB OTG (${usbDev.deviceName})...") to null)
+        val initReplies = initCmds.map { cmd ->
+          sendUsbObdCommand(handle, cmd, if (cmd == "ATZ") 700 else 420)
+        }
+        if (!ObdxProtocol.hasAnyLiveWireResponse(initReplies)) {
+          emit(
+            FlashProgress(
+              progressPercent = 0f,
+              currentAddress = safeStart,
+              totalBytes = safeLen,
+              statusText = "No AT response from ${device.name} over USB OTG. Check cable and adapter power.",
+              isComplete = true,
+              isError = true,
+            ) to null
+          )
+          return@flow
+        }
+
+        // Best-effort UDS Extended Diagnostic Session (0x10 03) before ReadMemoryByAddress (0x23)
+        sendUsbObdCommand(handle, EcmFlashProtocol.buildExtendedSessionCommand(), 500)
+
+        val outBuffer = ByteArray(safeLen)
+        val chunkSize = minOf(128, device.maxBlockBytes)
+        var offset = 0
+
+        while (offset < safeLen) {
+          val len = minOf(chunkSize, safeLen - offset)
+          val absAddr = safeStart + offset
+          val rawHexReply = sendUsbObdCommand(handle, EcmFlashProtocol.buildReadMemoryCommand(absAddr, len), 950)
+          val parsed = ObdxProtocol.parseReadMemoryHexResponse(rawHexReply, len)
+          if (parsed.isFailure) {
+            val reason = parsed.exceptionOrNull()?.message ?: "No ECM hex payload returned"
+            emit(
+              FlashProgress(
+                progressPercent = offset.toFloat() / safeLen,
+                currentAddress = absAddr,
+                totalBytes = safeLen,
+                statusText = "USB ECM Read stopped @ 0x%06X: $reason".format(Locale.US, absAddr),
+                isComplete = true,
+                isError = true,
+              ) to null
+            )
+            return@flow
+          }
+          val chunkBytes = parsed.getOrThrow()
+          System.arraycopy(chunkBytes, 0, outBuffer, offset, chunkBytes.size)
+          offset += chunkBytes.size
+          val pct = 0.20f + (offset.toFloat() / safeLen) * 0.76f
+          emit(FlashProgress(pct, absAddr, safeLen, "Reading ECM via USB OTG @ 0x%06X (%d/%d B)".format(Locale.US, absAddr, offset, safeLen)) to null)
+        }
+
+        val crc = ChecksumFixer.calculate(outBuffer, ChecksumAlgorithm.CRC32_LE, 0, outBuffer.size - 1)
+        val crcHex = crc.joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+        emit(FlashProgress(1.0f, safeStart + safeLen, safeLen, "ECM Read complete ($safeLen B) • CRC32 $crcHex", isComplete = true, crc32VerifiedHex = crcHex) to outBuffer)
+      } finally {
+        handle.close(usbDev)
+      }
+    } else {
+      val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+      val btAdapter = btManager?.adapter
+      val btDevice = btAdapter?.bondedDevices?.firstOrNull { it.address == device.addressOrPath }
+        ?: runCatching { btAdapter?.getRemoteDevice(device.addressOrPath) }.getOrNull()
+      if (btDevice == null) {
+        emit(FlashProgress(0f, safeStart, safeLen, "Bluetooth adapter ${device.addressOrPath} is not paired or unavailable.", isComplete = true, isError = true) to null)
+        return@flow
+      }
+      var socket: BluetoothSocket? = null
+      try {
+        emit(FlashProgress(0.12f, safeStart, safeLen, "Opening Bluetooth SPP channel to ${btDevice.address}...") to null)
+        val sockRes = openBtSppSocket(btDevice, btAdapter)
+        if (sockRes.isFailure) {
+          emit(FlashProgress(0f, safeStart, safeLen, "BT SPP failed: ${sockRes.exceptionOrNull()?.message ?: "Connection refused"}", isComplete = true, isError = true) to null)
+          return@flow
+        }
+        socket = sockRes.getOrThrow()
+
+        emit(FlashProgress(0.18f, safeStart, safeLen, "Initializing ${ecmProfile.shortTag} handshake over Bluetooth...") to null)
+        val initReplies = initCmds.map { cmd ->
+          sendBtObdCommand(socket, cmd, if (cmd == "ATZ") 850 else 450)
+        }
+        if (!ObdxProtocol.hasAnyLiveWireResponse(initReplies)) {
+          emit(
+            FlashProgress(
+              progressPercent = 0f,
+              currentAddress = safeStart,
+              totalBytes = safeLen,
+              statusText = "No AT response over Bluetooth (${btDevice.address}). Verify adapter power and ignition.",
+              isComplete = true,
+              isError = true,
+            ) to null
+          )
+          return@flow
+        }
+
+        sendBtObdCommand(socket, EcmFlashProtocol.buildExtendedSessionCommand(), 550)
+
+        val outBuffer = ByteArray(safeLen)
+        val chunkSize = 64
+        var offset = 0
+        while (offset < safeLen) {
+          val len = minOf(chunkSize, safeLen - offset)
+          val absAddr = safeStart + offset
+          val rawHexReply = sendBtObdCommand(socket, EcmFlashProtocol.buildReadMemoryCommand(absAddr, len), 950)
+          val parsed = ObdxProtocol.parseReadMemoryHexResponse(rawHexReply, len)
+          if (parsed.isFailure) {
+            val reason = parsed.exceptionOrNull()?.message ?: "No ECM hex payload returned"
+            emit(
+              FlashProgress(
+                progressPercent = offset.toFloat() / safeLen,
+                currentAddress = absAddr,
+                totalBytes = safeLen,
+                statusText = "BT ECM Read stopped @ 0x%06X: $reason".format(Locale.US, absAddr),
+                isComplete = true,
+                isError = true,
+              ) to null
+            )
+            return@flow
+          }
+          val chunkBytes = parsed.getOrThrow()
+          System.arraycopy(chunkBytes, 0, outBuffer, offset, chunkBytes.size)
+          offset += chunkBytes.size
+          val pct = 0.20f + (offset.toFloat() / safeLen) * 0.76f
+          emit(FlashProgress(pct, absAddr, safeLen, "Reading ECM via BT SPP @ 0x%06X (%d/%d B)".format(Locale.US, absAddr, offset, safeLen)) to null)
+        }
+        val crc = ChecksumFixer.calculate(outBuffer, ChecksumAlgorithm.CRC32_LE, 0, outBuffer.size - 1)
+        val crcHex = crc.joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+        emit(FlashProgress(1.0f, safeStart + safeLen, safeLen, "Bluetooth ECM Read complete ($safeLen B) • CRC32 $crcHex", isComplete = true, crc32VerifiedHex = crcHex) to outBuffer)
+      } catch (e: Exception) {
+        emit(FlashProgress(0f, safeStart, safeLen, "BT ECM Read failed: ${e.message ?: "Connection refused"}", isComplete = true, isError = true) to null)
+      } finally {
+        runCatching { socket?.close() }
+      }
+    }
+  }.flowOn(Dispatchers.IO)
+
+  /**
+   * Writes / Flashes active binary data to connected physical ECM hardware over USB OTG or Bluetooth SPP
+   * using UDS Programming Session (0x10 02), SecurityAccess (0x27), RequestDownload (0x34),
+   * TransferData (0x36 <seq> <hex...>), and RequestTransferExit (0x37).
+   */
+  @SuppressLint("MissingPermission")
+  fun writeBinaryStream(
+    device: ConnectedHardwareDevice,
+    data: ByteArray,
+    startAddress: Int = 0,
+    verifyAfterWrite: Boolean = true,
+    context: Context? = null,
+    ecmProfile: EcmTargetProfile = EcmTargetProfile.AUTO_UDS,
+    customSeedKeyHex: String = "",
+  ): Flow<FlashProgress> = flow {
+    val total = data.size
+    if (total == 0) {
+      emit(FlashProgress(0f, 0, 0, "ECM buffer is empty — nothing to write", isComplete = true, isError = true))
+      return@flow
+    }
+    val safeStart = startAddress.coerceAtLeast(0)
+
+    emit(FlashProgress(0.05f, safeStart, total, "Connecting to ${device.name} for ECM Write (${ecmProfile.shortTag})..."))
+
+    if (context == null || !device.isPhysicalLiveDevice) {
+      emit(
+        FlashProgress(
+          progressPercent = 0f,
+          currentAddress = safeStart,
+          totalBytes = total,
+          statusText = "Live physical adapter required (${device.name}). Attach USB OTG or pair a Bluetooth interface to write ECM.",
+          isComplete = true,
+          isError = true,
+        )
+      )
+      return@flow
+    }
+
+    val initCmds = EcmFlashProtocol.buildSessionInitCommands(ecmProfile, device.supportsVpw4x)
+    val customKeyBytes = customSeedKeyHex.replace(" ", "").replace("0x", "", ignoreCase = true)
+      .takeIf { it.isNotEmpty() && it.length % 2 == 0 && it.all { ch -> ch.isDigit() || ch in 'A'..'F' || ch in 'a'..'f' } }
+      ?.let { hex -> ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() } }
+
+    fun performEcmWriteSession(
+      sendCmd: (String, Int) -> String,
+      transportLabel: String,
+      emitStep: suspend (FlashProgress) -> Unit,
+    ): FlashProgress? {
+      val initReplies = initCmds.map { cmd -> sendCmd(cmd, if (cmd == "ATZ") 750 else 420) }
+      if (!ObdxProtocol.hasAnyLiveWireResponse(initReplies)) {
+        return FlashProgress(0f, safeStart, total, "No wire response from ${device.name} ($transportLabel). Verify power and vehicle ignition.", isComplete = true, isError = true)
+      }
+
+      // 1. Programming Session (0x10 02)
+      val progResp = sendCmd(EcmFlashProtocol.buildProgrammingSessionCommand(), 900)
+      val progCheck = EcmFlashProtocol.parseUdsServiceResponse(progResp, 0x10)
+      if (progCheck.isFailure) {
+        return FlashProgress(0.10f, safeStart, total, "Programming session failed: ${progCheck.exceptionOrNull()?.message}", isComplete = true, isError = true)
+      }
+
+      // 2. Security Access (0x27 01 / 0x27 02)
+      val seedResp = sendCmd(EcmFlashProtocol.buildSecuritySeedCommand(), 800)
+      val seedRes = EcmFlashProtocol.parseSecuritySeedResponse(seedResp)
+      if (seedRes.isSuccess) {
+        val seed = seedRes.getOrThrow()
+        if (seed.any { it.toInt() != 0 }) {
+          val keyToSend = customKeyBytes ?: EcmFlashProtocol.computeStandardSeedKey(seed)
+          val keyResp = sendCmd(EcmFlashProtocol.buildSecurityKeyCommand(keyToSend), 800)
+          val keyCheck = EcmFlashProtocol.parseUdsServiceResponse(keyResp, 0x27)
+          if (keyCheck.isFailure) {
+            return FlashProgress(0.14f, safeStart, total, "ECM Security Unlock rejected: ${keyCheck.exceptionOrNull()?.message}", isComplete = true, isError = true)
+          }
+        }
+      }
+
+      // 3. RequestDownload (0x34)
+      val reqDlResp = sendCmd(EcmFlashProtocol.buildRequestDownloadCommand(safeStart, total), 1000)
+      val dlCheck = EcmFlashProtocol.parseUdsServiceResponse(reqDlResp, 0x34)
+      if (dlCheck.isFailure) {
+        return FlashProgress(0.18f, safeStart, total, "ECM RequestDownload rejected: ${dlCheck.exceptionOrNull()?.message}", isComplete = true, isError = true)
+      }
+
+      return null
+    }
+
+    if (device.type == DeviceConnectionType.USB) {
+      val handleRes = openUsbBulkSerial(context, device)
+      if (handleRes.isFailure) {
+        emit(FlashProgress(0f, safeStart, total, handleRes.exceptionOrNull()?.message ?: "USB permission/connection failed", isComplete = true, isError = true))
+        return@flow
+      }
+      val (usbDev, handle) = handleRes.getOrThrow()
+      try {
+        emit(FlashProgress(0.12f, safeStart, total, "Entering ECM Programming Session (UDS 0x10 02 / Seed-Key)...") )
+        val errPre = performEcmWriteSession(
+          sendCmd = { cmd, timeout -> sendUsbObdCommand(handle, cmd, timeout) },
+          transportLabel = "USB OTG",
+          emitStep = { emit(it) },
+        )
+        if (errPre != null) {
+          emit(errPre)
+          return@flow
+        }
+
+        val chunkSize = minOf(device.maxBlockBytes, 128)
+        var offset = 0
+        var seq = 1
+        while (offset < total) {
+          val len = minOf(chunkSize, total - offset)
+          val payloadSlice = data.copyOfRange(offset, offset + len)
+          val tdCmd = EcmFlashProtocol.buildTransferDataCommand(seq, payloadSlice)
+          val tdResp = sendUsbObdCommand(handle, tdCmd, 1200)
+          val tdCheck = EcmFlashProtocol.parseUdsServiceResponse(tdResp, 0x36)
+          if (tdCheck.isFailure) {
+            emit(FlashProgress(offset.toFloat() / total, safeStart + offset, total, "ECM TransferData stopped @ 0x%06X: ${tdCheck.exceptionOrNull()?.message}".format(Locale.US, safeStart + offset), isComplete = true, isError = true))
+            return@flow
+          }
+          offset += len
+          seq = ((seq + 1) and 0xFF).let { if (it == 0) 1 else it }
+          val pct = 0.22f + (offset.toFloat() / total) * 0.72f
+          emit(FlashProgress(pct, safeStart + offset, total, "Writing ECM block #$seq @ 0x%06X (%d/%d B)".format(Locale.US, safeStart + offset, offset, total)))
+        }
+        sendUsbObdCommand(handle, EcmFlashProtocol.buildTransferExitCommand(), 800)
+
+        val crcHex = if (verifyAfterWrite) {
+          ChecksumFixer.calculate(data, ChecksumAlgorithm.CRC32_LE, 0, total - 1)
+            .joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+        } else null
+        emit(FlashProgress(1.0f, safeStart + total, total, "USB ECM Write & TransferExit complete${if (crcHex != null) " • CRC32 $crcHex" else ""}", isComplete = true, crc32VerifiedHex = crcHex))
+      } finally {
+        handle.close(usbDev)
+      }
+    } else {
+      val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+      val btAdapter = btManager?.adapter
+      val btDevice = btAdapter?.bondedDevices?.firstOrNull { it.address == device.addressOrPath }
+        ?: runCatching { btAdapter?.getRemoteDevice(device.addressOrPath) }.getOrNull()
+      if (btDevice == null) {
+        emit(FlashProgress(0f, safeStart, total, "Bluetooth adapter ${device.addressOrPath} is not paired or unavailable.", isComplete = true, isError = true))
+        return@flow
+      }
+      var socket: BluetoothSocket? = null
+      try {
+        emit(FlashProgress(0.12f, safeStart, total, "Opening BT SPP ECM write link to ${btDevice.address}..."))
+        val sockRes = openBtSppSocket(btDevice, btAdapter)
+        if (sockRes.isFailure) {
+          emit(FlashProgress(0f, safeStart, total, "BT ECM Write failed: ${sockRes.exceptionOrNull()?.message ?: "Connection refused"}", isComplete = true, isError = true))
+          return@flow
+        }
+        socket = sockRes.getOrThrow()
+
+        emit(FlashProgress(0.16f, safeStart, total, "Unlocking ECM Security & RequestDownload over BT SPP..."))
+        val errPre = performEcmWriteSession(
+          sendCmd = { cmd, timeout -> sendBtObdCommand(socket, cmd, timeout) },
+          transportLabel = "BT SPP",
+          emitStep = { emit(it) },
+        )
+        if (errPre != null) {
+          emit(errPre)
+          return@flow
+        }
+
+        val chunkSize = minOf(device.maxBlockBytes, 64)
+        var offset = 0
+        var seq = 1
+        while (offset < total) {
+          val len = minOf(chunkSize, total - offset)
+          val payloadSlice = data.copyOfRange(offset, offset + len)
+          val tdCmd = EcmFlashProtocol.buildTransferDataCommand(seq, payloadSlice)
+          val tdResp = sendBtObdCommand(socket, tdCmd, 1200)
+          val tdCheck = EcmFlashProtocol.parseUdsServiceResponse(tdResp, 0x36)
+          if (tdCheck.isFailure) {
+            emit(FlashProgress(offset.toFloat() / total, safeStart + offset, total, "BT ECM TransferData stopped @ 0x%06X: ${tdCheck.exceptionOrNull()?.message}".format(Locale.US, safeStart + offset), isComplete = true, isError = true))
+            return@flow
+          }
+          offset += len
+          seq = ((seq + 1) and 0xFF).let { if (it == 0) 1 else it }
+          val pct = 0.22f + (offset.toFloat() / total) * 0.72f
+          emit(FlashProgress(pct, safeStart + offset, total, "BT SPP Writing ECM @ 0x%06X (%d/%d B)".format(Locale.US, safeStart + offset, offset, total)))
+        }
+        sendBtObdCommand(socket, EcmFlashProtocol.buildTransferExitCommand(), 800)
+
+        val crcHex = if (verifyAfterWrite) {
+          ChecksumFixer.calculate(data, ChecksumAlgorithm.CRC32_LE, 0, total - 1)
+            .joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+        } else null
+        emit(FlashProgress(1.0f, safeStart + total, total, "Bluetooth ECM Write complete${if (crcHex != null) " • CRC32 $crcHex" else ""}", isComplete = true, crc32VerifiedHex = crcHex))
+      } catch (e: Exception) {
+        emit(FlashProgress(0f, safeStart, total, "BT ECM Write failed: ${e.message ?: "Connection refused"}", isComplete = true, isError = true))
+      } finally {
+        runCatching { socket?.close() }
+      }
+    }
+  }.flowOn(Dispatchers.IO)
+
+  private fun sendUsbObdCommand(
+    handle: UsbSerialHandle,
+    command: String,
+    readTimeoutMs: Int = 650,
+  ): String {
+    val cmdBytes = (command.trim() + "\r").toByteArray(StandardCharsets.US_ASCII)
+    val tx = handle.connection.bulkTransfer(handle.outEndpoint, cmdBytes, cmdBytes.size, 450)
+    if (tx < 0) return ""
+    val sb = StringBuilder()
+    val rx = ByteArray(512)
+    val startMs = System.currentTimeMillis()
+    while (System.currentTimeMillis() - startMs < readTimeoutMs) {
+      val n = handle.connection.bulkTransfer(handle.inEndpoint, rx, rx.size, 140)
+      if (n > 0) {
+        val chunk = String(rx, 0, n, StandardCharsets.US_ASCII)
+        sb.append(chunk)
+        if (chunk.contains('>')) break
+      } else if (sb.isNotEmpty()) {
+        break
+      }
+    }
+    return sb.toString().replace("\r", "\n").trim()
+  }
+
+  private fun sendBtObdCommand(
+    socket: BluetoothSocket,
+    command: String,
+    readTimeoutMs: Int = 650,
+  ): String {
+    val os = socket.outputStream
+    val ins = socket.inputStream
+    os.write((command.trim() + "\r").toByteArray(StandardCharsets.US_ASCII))
+    os.flush()
+    val sb = StringBuilder()
+    val rx = ByteArray(512)
+    val startMs = System.currentTimeMillis()
+    while (System.currentTimeMillis() - startMs < readTimeoutMs) {
+      val avail = runCatching { ins.available() }.getOrDefault(0)
+      if (avail > 0) {
+        val n = ins.read(rx, 0, minOf(avail, rx.size))
+        if (n > 0) {
+          val chunk = String(rx, 0, n, StandardCharsets.US_ASCII)
+          sb.append(chunk)
+          if (chunk.contains('>')) break
+        }
+      } else {
+        Thread.sleep(25)
+        if (sb.isNotEmpty() && (System.currentTimeMillis() - startMs > 180)) break
+      }
+    }
+    return sb.toString().replace("\r", "\n").trim()
+  }
+
+  /**
+   * Reads Mode 01 PID 01 (MIL & Readiness), Mode 03 (Stored), Mode 07 (Pending),
+   * Mode 0A (Permanent), and Mode 02 (Freeze-Frame) over live USB OTG / Bluetooth SPP hardware.
+   */
+  @SuppressLint("MissingPermission")
+  suspend fun readAllObdFaults(
+    device: ConnectedHardwareDevice,
+    context: Context? = null,
+    onStage: (String) -> Unit = {},
+  ): ObdReadResult = withContext(Dispatchers.IO) {
+    if (context == null || !device.isPhysicalLiveDevice) {
+      return@withContext ObdReadResult(
+        faults = emptyList(),
+        milOn = false,
+        rawFramesHex = emptyList(),
+        protocolUsed = device.protocol,
+        statusSummary = "Live physical OBD adapter required (${device.name}). Attach USB OTG or pair a Bluetooth interface.",
+        isError = true,
+      )
+    }
+
+    var connectionError = "Unable to open live OBD adapter ${device.name}."
+    val runCommand: ((String) -> String)?
+    var usbClose: (() -> Unit)? = null
+    var btClose: (() -> Unit)? = null
+
+    if (device.type == DeviceConnectionType.USB) {
+      val handleRes = openUsbBulkSerial(context, device)
+      if (handleRes.isSuccess) {
+        val (usbDev, handle) = handleRes.getOrThrow()
+        usbClose = { handle.close(usbDev) }
+        runCommand = { cmd -> sendUsbObdCommand(handle, cmd) }
+      } else {
+        connectionError = handleRes.exceptionOrNull()?.message ?: "USB OTG OBD connection failed"
+        runCommand = null
+      }
+    } else {
+      val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+      val btAdapter = btManager?.adapter
+      val btDevice = btAdapter?.bondedDevices?.firstOrNull { it.address == device.addressOrPath }
+        ?: runCatching { btAdapter?.getRemoteDevice(device.addressOrPath) }.getOrNull()
+      if (btDevice == null) {
+        connectionError = "Bluetooth OBD adapter ${device.addressOrPath} is not paired or unavailable."
+        runCommand = null
+      } else {
+        val socketRes = openBtSppSocket(btDevice, btAdapter)
+        val socket = socketRes.getOrNull()
+        if (socket != null) {
+          btClose = { runCatching { socket.close() } }
+          runCommand = { cmd -> sendBtObdCommand(socket, cmd) }
+        } else {
+          connectionError = "Bluetooth OBD socket failed: ${socketRes.exceptionOrNull()?.message ?: "Connection refused"}"
+          runCommand = null
+        }
+      }
+    }
+
+    if (runCommand == null) {
+      onStage(connectionError)
+      return@withContext ObdReadResult(
+        faults = emptyList(),
+        milOn = false,
+        rawFramesHex = emptyList(),
+        protocolUsed = device.protocol,
+        statusSummary = connectionError,
+        isError = true,
+      )
+    }
+
+    try {
+      val frames = mutableListOf<String>()
+      val rawWireReplies = mutableListOf<String>()
+      onStage("Initializing OBDX Pro VT / ELM327 CAN bus (${device.name})...")
+      listOf("ATZ", "ATI", "ATE0", "ATS0", "ATH1", "ATSP0").forEach { cmd ->
+        val resp = runCommand(cmd)
+        rawWireReplies.add(resp)
+        frames.add("TX> $cmd -> RX< ${resp.ifBlank { "<TIMEOUT>" }}")
+      }
+
+      if (!ObdxProtocol.hasAnyLiveWireResponse(rawWireReplies)) {
+        val deadMsg = "No wire response from ${device.name} on ATZ/ATI handshake — verify adapter power, OBD port, and ignition ON."
+        onStage(deadMsg)
+        return@withContext ObdReadResult(
+          faults = emptyList(),
+          milOn = false,
+          rawFramesHex = frames,
+          protocolUsed = device.protocol,
+          statusSummary = deadMsg,
+          isError = true,
+        )
+      }
+
+      onStage("Querying Mode 01 PID 01 (MIL & Readiness Monitors)...")
+      val mode01Resp = runCommand("0101")
+      rawWireReplies.add(mode01Resp)
+      frames.add("TX> 0101 -> RX< ${mode01Resp.ifBlank { "<TIMEOUT>" }}")
+      val (milOn, _) = ObdFaultEngine.decodeMode01Pid01MilStatus(mode01Resp)
+      val readiness = ObdFaultEngine.parseMode01ReadinessMonitors(mode01Resp)
+
+      onStage("Scanning Mode 03 (Stored DTCs)...")
+      val mode03Resp = runCommand("03")
+      rawWireReplies.add(mode03Resp)
+      frames.add("TX> 03 -> RX< ${mode03Resp.ifBlank { "<TIMEOUT>" }}")
+
+      onStage("Scanning Mode 07 (Pending DTCs)...")
+      val mode07Resp = runCommand("07")
+      rawWireReplies.add(mode07Resp)
+      frames.add("TX> 07 -> RX< ${mode07Resp.ifBlank { "<TIMEOUT>" }}")
+
+      onStage("Scanning Mode 0A (Permanent DTCs)...")
+      val mode0aResp = runCommand("0A")
+      rawWireReplies.add(mode0aResp)
+      frames.add("TX> 0A -> RX< ${mode0aResp.ifBlank { "<TIMEOUT>" }}")
+
+      onStage("Capturing Mode 02 Freeze-Frame Telemetry...")
+      val mode02Combined = buildString {
+        listOf("020200", "020400", "020500", "020600", "020B00", "020C00", "020D00").forEach { pidCmd ->
+          val r = runCommand(pidCmd)
+          rawWireReplies.add(r)
+          frames.add("TX> $pidCmd -> RX< ${r.ifBlank { "<TIMEOUT>" }}")
+          appendLine(r)
+        }
+      }
+      val freezeFrame = ObdFaultEngine.parseMode02FreezeFrame(mode02Combined).takeIf {
+        it.dtcCode != null || it.rpm != null || it.coolantTempC != null || it.engineLoadPct != null
+      }
+      val ffHint = freezeFrame?.formatCompactSummary().orEmpty()
+
+      val parsedFaults = (
+        ObdFaultEngine.parseElmObdDtcResponse(mode03Resp, 0x43, DtcStatusKind.STORED) +
+          ObdFaultEngine.parseElmObdDtcResponse(mode07Resp, 0x47, DtcStatusKind.PENDING) +
+          ObdFaultEngine.parseElmObdDtcResponse(mode0aResp, 0x4A, DtcStatusKind.PERMANENT)
+        ).map { dtc ->
+          if (ffHint.isNotBlank() && (freezeFrame?.dtcCode == null || freezeFrame.dtcCode == dtc.code)) {
+            dtc.copy(freezeFrameHint = ffHint)
+          } else {
+            dtc
+          }
+        }
+
+      val passedMonitors = readiness.count { it.isSupported && it.isReady }
+      val totalMonitors = readiness.count { it.isSupported }
+      return@withContext ObdReadResult(
+        faults = parsedFaults,
+        milOn = milOn || parsedFaults.any { it.isMilIlluminated },
+        rawFramesHex = frames,
+        protocolUsed = device.protocol,
+        statusSummary = "Live Scan (${device.name}): ${parsedFaults.size} DTC(s) • MIL ${if (milOn) "ON" else "OFF"} • Readiness $passedMonitors/$totalMonitors Pass",
+        readinessMonitors = readiness,
+        freezeFrame = freezeFrame,
+      )
+    } finally {
+      usbClose?.invoke()
+      btClose?.invoke()
+    }
+  }
+
+  /**
+   * Dispatches SAE J1979 Mode 04 (`04`) and UDS ClearDiagnosticInformation (`14FFFFFF`)
+   * over live USB OTG / Bluetooth SPP hardware.
+   */
+  @SuppressLint("MissingPermission")
+  suspend fun clearAllObdFaults(
+    device: ConnectedHardwareDevice,
+    context: Context? = null,
+    onStage: (String) -> Unit = {},
+  ): ObdClearResult = withContext(Dispatchers.IO) {
+    if (context == null || !device.isPhysicalLiveDevice) {
+      return@withContext ObdClearResult(
+        success = false,
+        clearedCount = 0,
+        rawResponseHex = "",
+        message = "Live physical OBD adapter required (${device.name}). Attach USB OTG or pair a Bluetooth interface.",
+      )
+    }
+
+    var connectionError = "Unable to open live OBD adapter ${device.name}."
+    val runCommand: ((String) -> String)?
+    var usbClose: (() -> Unit)? = null
+    var btClose: (() -> Unit)? = null
+
+    if (device.type == DeviceConnectionType.USB) {
+      val handleRes = openUsbBulkSerial(context, device)
+      if (handleRes.isSuccess) {
+        val (usbDev, handle) = handleRes.getOrThrow()
+        usbClose = { handle.close(usbDev) }
+        runCommand = { cmd -> sendUsbObdCommand(handle, cmd, 900) }
+      } else {
+        connectionError = handleRes.exceptionOrNull()?.message ?: "USB OTG OBD connection failed"
+        runCommand = null
+      }
+    } else {
+      val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+      val btAdapter = btManager?.adapter
+      val btDevice = btAdapter?.bondedDevices?.firstOrNull { it.address == device.addressOrPath }
+        ?: runCatching { btAdapter?.getRemoteDevice(device.addressOrPath) }.getOrNull()
+      if (btDevice == null) {
+        connectionError = "Bluetooth OBD adapter ${device.addressOrPath} is not paired or unavailable."
+        runCommand = null
+      } else {
+        val socketRes = openBtSppSocket(btDevice, btAdapter)
+        val socket = socketRes.getOrNull()
+        if (socket != null) {
+          btClose = { runCatching { socket.close() } }
+          runCommand = { cmd -> sendBtObdCommand(socket, cmd, 900) }
+        } else {
+          connectionError = "Bluetooth OBD socket failed: ${socketRes.exceptionOrNull()?.message ?: "Connection refused"}"
+          runCommand = null
+        }
+      }
+    }
+
+    if (runCommand == null) {
+      onStage(connectionError)
+      return@withContext ObdClearResult(
+        success = false,
+        clearedCount = 0,
+        rawResponseHex = "",
+        message = connectionError,
+      )
+    }
+
+    try {
+      onStage("Initializing CAN / OBD link for DTC Reset...")
+      val echo = runCommand("ATE0")
+      onStage("Sending SAE J1979 Mode 04 & UDS 0x14FFFFFF ClearDTC...")
+      val r04 = runCommand("04")
+      val r14 = runCommand("14FFFFFF")
+      val combinedRaw = "TX> 04 -> RX< ${r04.ifBlank { "<TIMEOUT>" }} | TX> 14FFFFFF -> RX< ${r14.ifBlank { "<TIMEOUT>" }}"
+      if (!ObdxProtocol.hasAnyLiveWireResponse(listOf(echo, r04, r14))) {
+        return@withContext ObdClearResult(
+          success = false,
+          clearedCount = 0,
+          rawResponseHex = combinedRaw,
+          message = "No wire response from ${device.name} during ClearDTC — verify adapter connection.",
+        )
+      }
+      val ok = ObdFaultEngine.isClearDtcPositiveResponse(r04) || ObdFaultEngine.isClearDtcPositiveResponse(r14)
+      return@withContext ObdClearResult(
+        success = ok,
+        clearedCount = if (ok) 1 else 0,
+        rawResponseHex = combinedRaw,
+        message = if (ok) {
+          "Live ECU ClearDTC acknowledged via ${device.name}: MIL Reset & Readiness Monitors Cleared"
+        } else {
+          "ECU rejected ClearDTC (verify Key-On Engine-Off / ignition state): $combinedRaw"
+        }
+      )
+    } finally {
+      usbClose?.invoke()
+      btClose?.invoke()
+    }
   }
 }

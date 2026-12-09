@@ -1,0 +1,49 @@
+{
+  "entities": {
+    "UserProfile": {
+      "collection": "users",
+      "path": "/users/{userId}",
+      "description": "User profile with display name and cloud sync settings",
+      "fields": {
+        "userId": { "type": "string", "description": "Unique Google user ID" },
+        "email": { "type": "string", "description": "User email address" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "photoUrl": { "type": "string", "description": "Avatar photo URL" },
+        "updatedAt": { "type": "number", "description": "Timestamp of last update" }
+      }
+    },
+    "BinaryFileMetadata": {
+      "collection": "files",
+      "path": "/users/{userId}/files/{fileId}",
+      "description": "Cloud metadata and calibration profile for binary files",
+      "fields": {
+        "fileId": { "type": "string", "description": "Unique file record ID" },
+        "userId": { "type": "string", "description": "Owner user ID" },
+        "fileName": { "type": "string", "description": "Name of binary file (e.g. 12212156_LS1.bin)" },
+        "fileSizeBytes": { "type": "number", "description": "Size in bytes" },
+        "crc32Hex": { "type": "string", "description": "CRC32 checksum" },
+        "sha256Hex": { "type": "string", "description": "SHA256 hash" },
+        "entropy": { "type": "number", "description": "Shannon entropy score" },
+        "ecmFamily": { "type": "string", "description": "ECU/ECM family (e.g. GM LS1, E38, Bosch ME7)" },
+        "scalarsSummary": { "type": "string", "description": "JSON string summary of edited scalars" },
+        "xdfProfileName": { "type": "string", "description": "Associated TunerPro XDF profile" },
+        "notes": { "type": "string", "description": "User notes and calibration comments" },
+        "updatedAt": { "type": "number", "description": "Epoch timestamp" }
+      }
+    },
+    "UserBookmark": {
+      "collection": "bookmarks",
+      "path": "/users/{userId}/bookmarks/{bookmarkId}",
+      "description": "User saved memory offsets and labels",
+      "fields": {
+        "bookmarkId": { "type": "string", "description": "Unique bookmark ID" },
+        "userId": { "type": "string", "description": "Owner user ID" },
+        "fileName": { "type": "string", "description": "Binary file name" },
+        "offset": { "type": "number", "description": "Byte offset in memory" },
+        "label": { "type": "string", "description": "Bookmark title" },
+        "note": { "type": "string", "description": "Annotation or description" },
+        "timestamp": { "type": "number", "description": "Creation timestamp" }
+      }
+    }
+  }
+}

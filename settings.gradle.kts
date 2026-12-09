@@ -25,3 +25,5 @@ dependencyResolutionManagement {
 rootProject.name = "HexBin"
 
 include(":app")
+include(":shared")
+include(":desktop")

@@ -200,4 +200,133 @@ object ChecksumFixer {
     }
     return updated
   }
+
+  /**
+   * Generates and evaluates ECU-family-specific multi-block checksum rules
+   * for Bosch EDC15/EDC16/ME7/MED9/MED17, GM LS1/E38/E67, and Siemens/Continental/Delphi.
+   */
+  fun evaluateEcuSuite(data: ByteArray, family: EcuFamily): List<ChecksumEvaluation> {
+    if (data.size < 32) return emptyList()
+    val rules = mutableListOf<ChecksumRule>()
+    rules.addAll(autoDetectRules(data).filter { it.id != "global_crc32" })
+
+    when (family) {
+      EcuFamily.BOSCH_EDC15, EcuFamily.BOSCH_EDC16, EcuFamily.BOSCH_ME7, EcuFamily.BOSCH_MED9_17 -> {
+        val mid = (data.size / 2).coerceAtLeast(32)
+        val trailerA = (data.size - 16).coerceAtLeast(16)
+        val trailerB = (data.size - 8).coerceAtLeast(24)
+        rules.add(
+          ChecksumRule(
+            id = "bosch_cal_block_crc",
+            name = "${family.shortLabel} Calibration Block CRC32",
+            algorithm = ChecksumAlgorithm.CRC32_LE,
+            rangeStart = 0x40.coerceAtMost(mid - 1),
+            rangeEnd = (mid - 1).coerceAtLeast(0x40.coerceAtMost(data.size - 1)),
+            targetOffset = trailerA,
+            description = "Bosch primary calibration data block (32-bit CRC LE)"
+          )
+        )
+        rules.add(
+          ChecksumRule(
+            id = "bosch_twos_comp",
+            name = "${family.shortLabel} Data Region 2's Complement",
+            algorithm = if (family == EcuFamily.BOSCH_ME7) ChecksumAlgorithm.SUM16_BE else ChecksumAlgorithm.SUM32_TWOS_COMP_LE,
+            rangeStart = mid.coerceAtMost(trailerA - 1),
+            rangeEnd = (trailerA - 1).coerceAtLeast(mid),
+            targetOffset = trailerB,
+            description = "Bosch Flash / Boot verification sum"
+          )
+        )
+      }
+
+      EcuFamily.GM_DELCO_LS1_E38 -> {
+        val isHptHeader = data.size >= 64 && data[0] == 'H'.code.toByte() && data[1] == 'P'.code.toByte() && data[2] == 'T'.code.toByte()
+        val segStart = if (isHptHeader) 0x40 else 0
+        val calStart = 0x0180.coerceAtMost(data.size - 16).coerceAtLeast(segStart + 4)
+        val trailer = (data.size - 8).coerceAtLeast(16)
+        rules.add(
+          ChecksumRule(
+            id = "gm_os_cal_crc32",
+            name = "GM OS & Calibration Segment CRC32",
+            algorithm = ChecksumAlgorithm.CRC32_LE,
+            rangeStart = calStart,
+            rangeEnd = (trailer - 1).coerceAtLeast(calStart),
+            targetOffset = trailer,
+            description = "Delco / GM LS1-E38 calibration table integrity"
+          )
+        )
+        rules.add(
+          ChecksumRule(
+            id = "gm_spark_sum16_be",
+            name = "GM Segment 16-bit Big-Endian Sum",
+            algorithm = ChecksumAlgorithm.SUM16_BE,
+            rangeStart = segStart,
+            rangeEnd = (calStart - 1).coerceAtLeast(segStart + 1),
+            targetOffset = (data.size - 4).coerceAtLeast(4),
+            description = "Motorola 68K / PowerPC segment word sum"
+          )
+        )
+      }
+
+      EcuFamily.SIEMENS_CONTINENTAL, EcuFamily.DELPHI -> {
+        val trailerA = (data.size - 12).coerceAtLeast(16)
+        val trailerB = (data.size - 4).coerceAtLeast(20)
+        rules.add(
+          ChecksumRule(
+            id = "siemens_cal_sum16_le",
+            name = "${family.shortLabel} Calibration 16-bit Sum (LE)",
+            algorithm = ChecksumAlgorithm.SUM16_LE,
+            rangeStart = 0x20.coerceAtMost(trailerA - 1),
+            rangeEnd = (trailerA - 1).coerceAtLeast(0x20.coerceAtMost(data.size - 1)),
+            targetOffset = trailerA,
+            description = "Siemens / Continental / Delphi C167/TriCore block sum"
+          )
+        )
+        rules.add(
+          ChecksumRule(
+            id = "siemens_crc32_le",
+            name = "${family.shortLabel} Global RSA/Flash CRC32",
+            algorithm = ChecksumAlgorithm.CRC32_LE,
+            rangeStart = 0,
+            rangeEnd = (trailerB - 1).coerceAtLeast(1),
+            targetOffset = trailerB,
+            description = "Full flash verification trailer"
+          )
+        )
+      }
+
+      EcuFamily.GENERIC -> {
+        if (rules.isEmpty()) {
+          rules.add(
+            ChecksumRule(
+              id = "generic_crc32_le",
+              name = "Generic Calibration CRC32 (LE)",
+              algorithm = ChecksumAlgorithm.CRC32_LE,
+              rangeStart = 0,
+              rangeEnd = maxOf(0, data.size - 5),
+              targetOffset = maxOf(0, data.size - 4),
+              description = "Standard binary flash trailer CRC32"
+            )
+          )
+        }
+      }
+    }
+
+    return rules.distinctBy { it.id }.map { evaluate(data, it) }
+  }
+
+  fun fixAllChecksums(data: ByteArray, rules: List<ChecksumRule>): ByteArray {
+    var working = data.clone()
+    val ordered = rules.sortedBy { rule ->
+      when (rule.id) {
+        "hpt_calibration_crc", "siemens_crc32_le", "fw_payload_crc", "generic_crc32_le" -> 1
+        else -> 0
+      }
+    }
+    ordered.forEach { rule ->
+      working = fixChecksum(working, rule)
+    }
+    return working
+  }
 }
+

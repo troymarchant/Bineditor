@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,22 +11,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,19 +48,25 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.EfiHptParameterCatalog
+import com.example.model.TuningSuiteOrigin
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonEmerald
 import com.example.ui.theme.NeonPurple
+import java.util.Locale
 
 data class EfiLiveCalibrationItem(
   val id: String,
-  val code: String, // e.g. "B5913"
+  val code: String, // e.g. "B5913" or "HPT-SP01"
   val title: String,
   val category: String,
   val offset: Int,
   val length: Int,
   val icon: ImageVector,
+  val suite: TuningSuiteOrigin = TuningSuiteOrigin.EFILIVE,
+  val units: String = "",
+  val description: String = "",
 )
 
 @Composable
@@ -65,22 +76,46 @@ fun EfiLiveNavigator(
   modifier: Modifier = Modifier,
 ) {
   val items = remember {
-    listOf(
-      // File / Container
-      EfiLiveCalibrationItem("hdr_magic", "F0101", "Container Header & Magic", "Header", 0, 16, Icons.Default.Folder),
-      EfiLiveCalibrationItem("hdr_os", "F0102", "OS Part & VIN Allocation", "Header", 16, 32, Icons.Default.DirectionsCar),
-      // Engine / Calibration
-      EfiLiveCalibrationItem("cal_spark_high", "B5913", "High Octane Spark Advance", "Engine", 48, 32, Icons.Default.Tune),
-      EfiLiveCalibrationItem("cal_spark_low", "B5914", "Low Octane Spark Advance", "Engine", 80, 32, Icons.Default.Tune),
-      EfiLiveCalibrationItem("cal_ve", "B0101", "Main Volumetric Efficiency", "Engine", 112, 32, Icons.Default.TableChart),
-      EfiLiveCalibrationItem("cal_rev_limit", "B0104", "Rev & Speed Governor", "Engine", 144, 16, Icons.Default.Speed),
-      // Transmission & Hardware
-      EfiLiveCalibrationItem("cal_shift", "D0901", "Part Throttle Upshift Pattern", "Trans", 160, 16, Icons.Default.Memory),
-      EfiLiveCalibrationItem("cal_torque", "D0801", "Engine Torque Management", "Trans", 176, 16, Icons.Default.Memory),
-    )
+    EfiHptParameterCatalog.allParameters.map { p ->
+      val icon = when (p.category) {
+        "System & OS" -> Icons.Default.DirectionsCar
+        "Airflow", "Fuel" -> Icons.Default.TableChart
+        "Limiters" -> Icons.Default.Speed
+        "Transmission", "Torque Mgmt" -> Icons.Default.Memory
+        else -> Icons.Default.Tune
+      }
+      EfiLiveCalibrationItem(
+        id = p.id,
+        code = p.code,
+        title = p.title,
+        category = p.category,
+        offset = p.offset,
+        length = p.length,
+        icon = icon,
+        suite = p.suite,
+        units = p.units,
+        description = p.description,
+      )
+    }
   }
 
-  var expandedCategory by remember { mutableStateOf("All") }
+  var searchQuery by remember { mutableStateOf("") }
+  var selectedSuite by remember { mutableStateOf<TuningSuiteOrigin?>(null) }
+
+  val filteredItems = remember(items, searchQuery, selectedSuite) {
+    items.filter { item ->
+      val suiteOk = selectedSuite == null || item.suite == selectedSuite
+      val q = searchQuery.trim()
+      val queryOk = if (q.isBlank()) true else {
+        item.code.contains(q, ignoreCase = true) ||
+          item.title.contains(q, ignoreCase = true) ||
+          item.category.contains(q, ignoreCase = true) ||
+          item.description.contains(q, ignoreCase = true) ||
+          "0x%04X".format(Locale.US, item.offset).contains(q, ignoreCase = true)
+      }
+      suiteOk && queryOk
+    }
+  }
 
   Surface(
     modifier = modifier.testTag("efilive_navigator_pane"),
@@ -88,54 +123,78 @@ fun EfiLiveNavigator(
     shape = RoundedCornerShape(12.dp),
     border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
   ) {
-    Column(modifier = Modifier.padding(8.dp)) {
-      // EFILive Parameter Navigator Header
+    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        Icon(Icons.Default.Tune, contentDescription = null, tint = CyberCyan, modifier = Modifier.height(16.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-          text = "EFILIVE PARAMETER EXPLORER",
-          style = MaterialTheme.typography.labelSmall.copy(
-            color = CyberCyan,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
-            fontSize = 10.sp
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Default.Tune, contentDescription = null, tint = CyberCyan, modifier = Modifier.height(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "EFILIVE & HP TUNERS VCM EXPLORER (${filteredItems.size}/${items.size})",
+            style = MaterialTheme.typography.labelSmall.copy(
+              color = CyberCyan,
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 0.8.sp,
+              fontSize = 10.sp
+            )
           )
+        }
+      }
+
+      OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = CyberCyan) },
+        placeholder = { Text("Search EFILive (B5913, B0101, D0901) or HP Tuners (HPT-, COT, VVE)...") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("efilive_hpt_search_input")
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        FilterChip(
+          selected = selectedSuite == null,
+          onClick = { selectedSuite = null },
+          label = { Text("All (${items.size})", fontSize = 10.sp) }
+        )
+        FilterChip(
+          selected = selectedSuite == TuningSuiteOrigin.EFILIVE,
+          onClick = { selectedSuite = TuningSuiteOrigin.EFILIVE },
+          label = { Text("EFILive (${items.count { it.suite == TuningSuiteOrigin.EFILIVE }})", fontSize = 10.sp) }
+        )
+        FilterChip(
+          selected = selectedSuite == TuningSuiteOrigin.HP_TUNERS,
+          onClick = { selectedSuite = TuningSuiteOrigin.HP_TUNERS },
+          label = { Text("HP Tuners VCM (${items.count { it.suite == TuningSuiteOrigin.HP_TUNERS }})", fontSize = 10.sp) }
         )
       }
 
-      Spacer(modifier = Modifier.height(6.dp))
-
       LazyColumn(
-        modifier = Modifier.height(280.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp, max = 560.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
       ) {
-        val grouped = items.groupBy { it.category }
+        val grouped = filteredItems.groupBy { it.category }
         grouped.forEach { (cat, catItems) ->
-          item {
+          item(key = "cat_$cat") {
             CategoryHeader(
-              title = when (cat) {
-                "Header" -> "{F} File & Identification"
-                "Engine" -> "{B} Engine Calibration"
-                else -> "{D} Transmission & Hardware"
-              },
+              title = "$cat (${catItems.size})",
               color = when (cat) {
-                "Header" -> NeonPurple
-                "Engine" -> NeonEmerald
+                "System & OS" -> NeonPurple
+                "Airflow", "Fuel", "Spark" -> NeonEmerald
                 else -> NeonAmber
               }
             )
           }
 
-          items(catItems.size) { idx ->
-            val item = catItems[idx]
-            val isSelected = item.id == selectedItemId
+          items(catItems, key = { it.id }) { item ->
             CalibrationRow(
               item = item,
-              isSelected = isSelected,
+              isSelected = item.id == selectedItemId,
               onClick = { onSelectItem(item) }
             )
           }
@@ -152,7 +211,7 @@ private fun CategoryHeader(title: String, color: Color) {
     style = MaterialTheme.typography.labelSmall.copy(
       color = color,
       fontWeight = FontWeight.Bold,
-      fontSize = 9.sp
+      fontSize = 10.sp
     ),
     modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
   )
@@ -166,6 +225,7 @@ private fun CalibrationRow(
 ) {
   val bgColor = if (isSelected) CyberCyan.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surface
   val borderColor = if (isSelected) CyberCyan else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+  val suiteColor = if (item.suite == TuningSuiteOrigin.EFILIVE) CyberCyan else NeonAmber
 
   Row(
     modifier = Modifier
@@ -182,8 +242,8 @@ private fun CalibrationRow(
       Box(
         modifier = Modifier
           .clip(RoundedCornerShape(3.dp))
-          .background(MaterialTheme.colorScheme.surfaceVariant)
-          .padding(horizontal = 4.dp, vertical = 1.dp)
+          .background(suiteColor.copy(alpha = 0.18f))
+          .padding(horizontal = 5.dp, vertical = 2.dp)
       ) {
         Text(
           text = item.code,
@@ -191,7 +251,7 @@ private fun CalibrationRow(
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
             fontSize = 9.sp,
-            color = CyberCyan
+            color = suiteColor
           )
         )
       }
@@ -200,18 +260,20 @@ private fun CalibrationRow(
         Text(
           text = item.title,
           style = MaterialTheme.typography.bodySmall.copy(
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
             fontSize = 11.sp
           ),
           maxLines = 1
         )
         Text(
-          text = "0x%04X (%d B)".format(item.offset, item.length),
+          text = "${item.suite.badge} • 0x%04X (%d B)".format(Locale.US, item.offset, item.length) +
+            if (item.units.isNotBlank()) " • ${item.units}" else "",
           style = MaterialTheme.typography.labelSmall.copy(
             fontFamily = FontFamily.Monospace,
             fontSize = 9.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
+          ),
+          maxLines = 1
         )
       }
     }

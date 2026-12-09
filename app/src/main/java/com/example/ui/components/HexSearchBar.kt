@@ -28,19 +28,21 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,11 +58,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.BinaryFindReplaceEngine
+import com.example.model.BinarySearchKind
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonEmerald
+import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.NeonRose
-import com.example.viewmodel.SearchMatchItem
 import com.example.viewmodel.SearchMode
 import com.example.viewmodel.SearchState
 
@@ -74,10 +78,19 @@ fun HexSearchBar(
   onToggleMatchList: () -> Unit,
   onOpenAdvancedDialog: () -> Unit,
   onClose: () -> Unit,
+  onToggleInlineReplace: () -> Unit = {},
+  onReplace: (search: String, replace: String, mode: SearchMode, replaceIsHex: Boolean, replaceAll: Boolean) -> Unit = { _, _, _, _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   var textQuery by remember(searchState.query) { mutableStateOf(searchState.query) }
   var currentMode by remember(searchState.searchMode) { mutableStateOf(searchState.searchMode) }
+  var replaceQuery by remember(searchState.replaceQuery) { mutableStateOf(searchState.replaceQuery) }
+  var replaceIsHex by remember(searchState.replaceIsHex) { mutableStateOf(searchState.replaceIsHex) }
+
+  val replacePreview = remember(replaceQuery, replaceIsHex) {
+    val kind = if (replaceIsHex) BinarySearchKind.HEX_PATTERN else BinarySearchKind.ASCII_EXACT
+    BinaryFindReplaceEngine.previewInput(replaceQuery, kind, allowWildcards = false)
+  }
 
   ElevatedCard(
     shape = RoundedCornerShape(10.dp),
@@ -91,7 +104,7 @@ fun HexSearchBar(
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .padding(8.dp)
     ) {
-      // Top row: Mode chips
+      // Top row: Mode chips + Inline Replace toggle
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -103,9 +116,10 @@ fun HexSearchBar(
           selected = currentMode == SearchMode.HEX_PATTERN,
           onClick = {
             currentMode = SearchMode.HEX_PATTERN
+            replaceIsHex = true
             if (textQuery.isNotBlank()) onSearch(textQuery, currentMode)
           },
-          label = { Text("Hex Bytes (?? wildcards)", fontSize = 11.sp) },
+          label = { Text("Hex Bytes (??)", fontSize = 11.sp) },
           colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CyberCyan.copy(alpha = 0.2f)),
           modifier = Modifier.testTag("search_chip_hex")
         )
@@ -114,9 +128,10 @@ fun HexSearchBar(
           selected = currentMode == SearchMode.ASCII_CASE_INSENSITIVE,
           onClick = {
             currentMode = SearchMode.ASCII_CASE_INSENSITIVE
+            replaceIsHex = false
             if (textQuery.isNotBlank()) onSearch(textQuery, currentMode)
           },
-          label = { Text("Text (A=a)", fontSize = 11.sp) },
+          label = { Text("ASCII (A=a)", fontSize = 11.sp) },
           colors = FilterChipDefaults.filterChipColors(selectedContainerColor = NeonEmerald.copy(alpha = 0.2f)),
           modifier = Modifier.testTag("search_chip_ascii_nocase")
         )
@@ -125,9 +140,10 @@ fun HexSearchBar(
           selected = currentMode == SearchMode.ASCII_EXACT,
           onClick = {
             currentMode = SearchMode.ASCII_EXACT
+            replaceIsHex = false
             if (textQuery.isNotBlank()) onSearch(textQuery, currentMode)
           },
-          label = { Text("Text Exact (Aa)", fontSize = 11.sp) },
+          label = { Text("ASCII Exact (Aa)", fontSize = 11.sp) },
           modifier = Modifier.testTag("search_chip_ascii_exact")
         )
 
@@ -135,10 +151,33 @@ fun HexSearchBar(
           selected = currentMode == SearchMode.BYTE_VALUE,
           onClick = {
             currentMode = SearchMode.BYTE_VALUE
+            replaceIsHex = true
             if (textQuery.isNotBlank()) onSearch(textQuery, currentMode)
           },
-          label = { Text("Byte Value (0-255)", fontSize = 11.sp) },
+          label = { Text("Byte (0-255)", fontSize = 11.sp) },
           modifier = Modifier.testTag("search_chip_byte")
+        )
+
+        FilterChip(
+          selected = searchState.isInlineReplaceOpen,
+          onClick = onToggleInlineReplace,
+          leadingIcon = {
+            Icon(
+              Icons.Default.FindReplace,
+              contentDescription = null,
+              tint = if (searchState.isInlineReplaceOpen) NeonAmber else CyberCyan,
+              modifier = Modifier.height(14.dp)
+            )
+          },
+          label = {
+            Text(
+              text = "Replace",
+              fontSize = 11.sp,
+              fontWeight = if (searchState.isInlineReplaceOpen) FontWeight.Bold else FontWeight.Medium,
+            )
+          },
+          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = NeonAmber.copy(alpha = 0.24f)),
+          modifier = Modifier.testTag("search_chip_toggle_replace")
         )
       }
 
@@ -158,10 +197,10 @@ fun HexSearchBar(
           placeholder = {
             Text(
               when (currentMode) {
-                SearchMode.HEX_PATTERN -> "e.g. 48 65 6C or 48 ?? 6C"
-                SearchMode.ASCII_CASE_INSENSITIVE -> "Search text (case-insensitive)..."
-                SearchMode.ASCII_EXACT -> "Search exact text..."
-                SearchMode.BYTE_VALUE -> "e.g. 255 or 0"
+                SearchMode.HEX_PATTERN -> "Find hex e.g. 48 65 6C or 48 ?? 6C"
+                SearchMode.ASCII_CASE_INSENSITIVE -> "Find ASCII text (case-insensitive)..."
+                SearchMode.ASCII_EXACT -> "Find exact ASCII text..."
+                SearchMode.BYTE_VALUE -> "Find byte 0-255 or 0xFF..."
               },
               fontSize = 12.sp
             )
@@ -172,11 +211,14 @@ fun HexSearchBar(
           },
           trailingIcon = {
             if (textQuery.isNotEmpty()) {
-              IconButton(onClick = {
-                textQuery = ""
-                onSearch("", currentMode)
-              }) {
-                Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.height(16.dp))
+              IconButton(
+                onClick = {
+                  textQuery = ""
+                  onSearch("", currentMode)
+                },
+                modifier = Modifier.minimumInteractiveComponentSize()
+              ) {
+                Icon(Icons.Default.Close, contentDescription = "Clear search", modifier = Modifier.height(16.dp))
               }
             }
           },
@@ -192,7 +234,6 @@ fun HexSearchBar(
           ),
           modifier = Modifier
             .weight(1f)
-            .height(52.dp)
             .testTag("hex_search_input")
         )
 
@@ -214,32 +255,30 @@ fun HexSearchBar(
                 fontWeight = FontWeight.Bold,
                 color = NeonAmber,
                 fontSize = 11.sp
-              )
+              ),
+              modifier = Modifier.testTag("hex_search_match_count")
             )
           }
 
-          Spacer(modifier = Modifier.width(4.dp))
+          Spacer(modifier = Modifier.width(2.dp))
 
-          // Prev match
           IconButton(
             onClick = onPrevMatch,
-            modifier = Modifier.testTag("search_btn_prev")
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("search_btn_prev")
           ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous Match", tint = CyberCyan)
           }
 
-          // Next match
           IconButton(
             onClick = onNextMatch,
-            modifier = Modifier.testTag("search_btn_next")
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("search_btn_next")
           ) {
             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next Match", tint = CyberCyan)
           }
 
-          // Toggle match list
           IconButton(
             onClick = onToggleMatchList,
-            modifier = Modifier.testTag("search_btn_list")
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("search_btn_list")
           ) {
             Icon(
               Icons.Default.List,
@@ -256,25 +295,150 @@ fun HexSearchBar(
           ) {
             Text(
               text = "0 matches",
-              style = MaterialTheme.typography.labelSmall.copy(color = NeonRose, fontSize = 11.sp)
+              style = MaterialTheme.typography.labelSmall.copy(color = NeonRose, fontSize = 11.sp),
+              modifier = Modifier.testTag("hex_search_zero_matches")
             )
           }
         }
 
-        // Advanced Replace dialog launcher
+        // Full Find & Replace Studio Dialog launcher
         IconButton(
           onClick = onOpenAdvancedDialog,
-          modifier = Modifier.testTag("search_btn_advanced")
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("search_btn_advanced")
         ) {
-          Icon(Icons.Default.FindReplace, contentDescription = "Advanced Search & Replace")
+          Icon(Icons.Default.OpenInNew, contentDescription = "Open Find & Replace Dialog", tint = NeonPurple)
         }
 
         // Close search bar
         IconButton(
           onClick = onClose,
-          modifier = Modifier.testTag("search_btn_close")
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("search_btn_close")
         ) {
           Icon(Icons.Default.Close, contentDescription = "Close Search")
+        }
+      }
+
+      // Expandable Inline Replace Controls
+      AnimatedVisibility(
+        visible = searchState.isInlineReplaceOpen,
+        enter = expandVertically(),
+        exit = shrinkVertically()
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+            .border(1.dp, NeonAmber.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .padding(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            OutlinedTextField(
+              value = replaceQuery,
+              onValueChange = { replaceQuery = it },
+              placeholder = {
+                Text(
+                  if (replaceIsHex) "Replace with hex e.g. 4E 4F 50" else "Replace with ASCII text...",
+                  fontSize = 12.sp
+                )
+              },
+              singleLine = true,
+              leadingIcon = {
+                Icon(Icons.Default.FindReplace, contentDescription = null, tint = NeonAmber, modifier = Modifier.height(18.dp))
+              },
+              colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = NeonAmber,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline
+              ),
+              textStyle = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp
+              ),
+              modifier = Modifier
+                .weight(1f)
+                .testTag("inline_replace_input")
+            )
+
+            FilterChip(
+              selected = replaceIsHex,
+              onClick = { replaceIsHex = true },
+              label = { Text("Hex", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+              colors = FilterChipDefaults.filterChipColors(selectedContainerColor = CyberCyan.copy(alpha = 0.22f)),
+              modifier = Modifier.testTag("inline_replace_mode_hex")
+            )
+
+            FilterChip(
+              selected = !replaceIsHex,
+              onClick = { replaceIsHex = false },
+              label = { Text("ASCII", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+              colors = FilterChipDefaults.filterChipColors(selectedContainerColor = NeonEmerald.copy(alpha = 0.22f)),
+              modifier = Modifier.testTag("inline_replace_mode_ascii")
+            )
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            val statusText = when {
+              replaceQuery.isBlank() -> "Enter replacement bytes (${if (replaceIsHex) "Hex" else "ASCII"})"
+              !replacePreview.isValid -> replacePreview.errorMessage ?: "Invalid hex sequence"
+              else -> {
+                val activeLen = searchState.activeMatch?.length
+                val lenNote = if (activeLen != null && activeLen != replacePreview.byteCount) {
+                  " • Shifts size ($activeLen B → ${replacePreview.byteCount} B)"
+                } else {
+                  ""
+                }
+                "${replacePreview.byteCount} B: ${replacePreview.hexPreview}$lenNote"
+              }
+            }
+            Text(
+              text = statusText,
+              style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                color = when {
+                  replaceQuery.isNotBlank() && !replacePreview.isValid -> NeonRose
+                  searchState.activeMatch != null && replacePreview.isValid &&
+                    searchState.activeMatch!!.length != replacePreview.byteCount -> NeonAmber
+                  else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+              ),
+              modifier = Modifier.weight(1f).padding(end = 8.dp)
+            )
+
+            val canReplace = searchState.matches.isNotEmpty() && replacePreview.isValid && textQuery.isNotBlank()
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              OutlinedButton(
+                onClick = { onReplace(textQuery, replaceQuery, currentMode, replaceIsHex, false) },
+                enabled = canReplace,
+                modifier = Modifier.testTag("inline_btn_replace_one")
+              ) {
+                Text("Replace", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+              }
+
+              Button(
+                onClick = { onReplace(textQuery, replaceQuery, currentMode, replaceIsHex, true) },
+                enabled = canReplace,
+                colors = ButtonDefaults.buttonColors(containerColor = NeonAmber),
+                modifier = Modifier.testTag("inline_btn_replace_all")
+              ) {
+                Text(
+                  text = if (searchState.matches.isNotEmpty()) "Replace All (${searchState.matches.size})" else "Replace All",
+                  color = Color.Black,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold
+                )
+              }
+            }
+          }
         }
       }
 

@@ -1,0 +1,36 @@
+# HexBin v12.0 — Android & Windows 10/11 ECU & Binary Workstation
+
+HexBin is a cross-platform Kotlin & Jetpack Compose suite for inspecting, editing, diffing, checksum-repairing, and diagnosing `.bin` firmware dumps and ECU calibration files across **Android** (`:app`) and **Windows 10/11 x64 PC** (`:desktop`), backed by a shared pure-JVM engine (`:shared`).
+
+## Project Structure
+
+- **`:shared`** — Binary parser, Hex & String structure detector (ASCII / UTF-8 / UTF-16LE / magic headers), CRC32/ECU checksum engines, 2D calibration table math, WinOLS map detector, TunerPro XDF parser, Universal Exporter (`.bin`, `.hex`, `.s19`, `.json`, `.csv`, `.c`, `.txt`), and OBD Mode 01–0A / UDS fault & I/M Readiness engine.
+- **`:app`** — Android Jetpack Compose application with Material 3 Light/Dark theming, side-by-side & Split Hex/String `.bin` viewer, OBD Readiness circular dashboard, and 1-tap Windows v12.0 package exporter.
+- **`:desktop`** — Windows 10/11 Compose Multiplatform workstation featuring:
+  - Separate full-screen OS windows (`WindowPlacement.Fullscreen`) launched automatically whenever any workspace tab (`Overview`, `Hex & Diff Grid`, `Calibration Table`, `WinOLS 2D Curve`, `Dependency Graph`, `OBD Faults`) is clicked
+  - 3-column layout with persistent window geometry & settings (`%APPDATA%\HexBin\workspace.properties`)
+  - Side-by-side **Hex + String Split**, **Hex Only**, and **String Stream** (`ASCII` / `UTF-8` / `UTF-16LE`) viewer with signature & string search/jump
+  - New `.BIN` generator (`Ctrl+N`), recent files history, drag-and-drop loading, and Universal Format export
+  - Native Windows `J2534 PassThru`, `COM` Serial (`jSerialComm`), and Bluetooth RFCOMM hardware bridge
+  - Native Windows `.msi` and `.exe` installer packaging with `.bin`, `.xdf`, `.kp`, `.ori` file associations
+
+## Running & Packaging on Windows 10 / 11
+
+### Run directly from source
+```bat
+desktop\run_windows.bat
+```
+*(Or via Gradle: `gradle :desktop:run`)*
+
+### Package native Windows `.msi` and `.exe` installers
+```bat
+desktop\package_windows_msi.bat
+```
+*(Or via Gradle: `gradle :desktop:packageMsi :desktop:packageExe`)*
+
+## Automated GitHub Builds & Releases
+
+Pushing this repository to GitHub (via **AI Studio Settings → Push to GitHub** or `git push`) triggers `.github/workflows/build_release.yml` automatically:
+1. Runs `:shared:test`, `:desktop:test`, and `:app:testDebugUnitTest`
+2. Builds the Android Debug APK
+3. Packages the Windows 10/11 `.msi` and `.exe` installers on `windows-latest` and attaches them as downloadable workflow artifacts (and GitHub Releases on `v*` tags).

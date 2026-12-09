@@ -173,8 +173,8 @@ fun FileStructureVisualizer(
                 .fillMaxWidth()
                 .height(60.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF0D1424))
-                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                 .horizontalScroll(rememberScrollState())
                 .padding(4.dp),
               horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -193,7 +193,7 @@ fun FileStructureVisualizer(
                     .background(if (isSelected) blockColor else blockColor.copy(alpha = 0.35f))
                     .border(
                       width = if (isSelected) 2.dp else 1.dp,
-                      color = if (isSelected) Color.White else blockColor,
+                      color = if (isSelected) MaterialTheme.colorScheme.onSurface else blockColor,
                       shape = RoundedCornerShape(6.dp)
                     )
                     .clickable {
@@ -208,7 +208,7 @@ fun FileStructureVisualizer(
                       text = field.definition.name,
                       style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Bold,
-                        color = if (isSelected) Color.Black else Color.White,
+                        color = if (isSelected) Color.Black else MaterialTheme.colorScheme.onSurface,
                         fontSize = 9.sp
                       ),
                       maxLines = 1

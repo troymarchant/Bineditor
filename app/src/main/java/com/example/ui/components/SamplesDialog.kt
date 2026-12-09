@@ -41,7 +41,7 @@ fun SamplesDialog(
     shape = RoundedCornerShape(16.dp),
     modifier = Modifier.testTag("samples_dialog"),
     title = {
-      Text("Sample Binary & Calibration Files")
+      Text("Reference Binary & Calibration Files")
     },
     text = {
       LazyColumn(

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.DecodedInspection
+import com.example.model.EndiannessPreference
 import com.example.ui.theme.BitBinaryStyle
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.NeonAmber
@@ -57,6 +58,7 @@ import com.example.ui.theme.NeonRose
 @Composable
 fun ByteInspectorSheet(
   inspection: DecodedInspection?,
+  defaultEndianness: EndiannessPreference = EndiannessPreference.LITTLE_ENDIAN,
   onUpdateByte: (Int, Byte) -> Unit,
   onToggleBit: (Int, Int) -> Unit,
   onInsertByte: (Int) -> Unit,
@@ -265,7 +267,7 @@ fun ByteInspectorSheet(
 
       // Decoded Types Flow Grid
       Text(
-        text = "MULTI-TYPE DECODER",
+        text = "MULTI-TYPE DECODER (${defaultEndianness.shortTag} PRIORITY)",
         style = MaterialTheme.typography.labelSmall.copy(
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -293,17 +295,32 @@ fun ByteInspectorSheet(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         maxItemsInEachRow = 2
       ) {
-        inspection.uint16LE?.let {
-          TypeDecodeBadge(label = "uint16 (LE)", value = "$it (0x%04X)".format(it), modifier = Modifier.weight(1f))
-        }
-        inspection.uint16BE?.let {
-          TypeDecodeBadge(label = "uint16 (BE)", value = "$it (0x%04X)".format(it), modifier = Modifier.weight(1f))
-        }
-        inspection.int32LE?.let {
-          TypeDecodeBadge(label = "int32 (LE)", value = it.toString(), modifier = Modifier.weight(1f))
-        }
-        inspection.float32LE?.let {
-          TypeDecodeBadge(label = "float32 (LE)", value = "%.4f".format(it), modifier = Modifier.weight(1f))
+        if (defaultEndianness == EndiannessPreference.LITTLE_ENDIAN) {
+          inspection.uint16LE?.let {
+            TypeDecodeBadge(label = "uint16 (LE)", value = "$it (0x%04X)".format(it), modifier = Modifier.weight(1f))
+          }
+          inspection.uint16BE?.let {
+            TypeDecodeBadge(label = "uint16 (BE)", value = "$it (0x%04X)".format(it), modifier = Modifier.weight(1f))
+          }
+          inspection.int32LE?.let {
+            TypeDecodeBadge(label = "int32 (LE)", value = it.toString(), modifier = Modifier.weight(1f))
+          }
+          inspection.float32LE?.let {
+            TypeDecodeBadge(label = "float32 (LE)", value = "%.4f".format(it), modifier = Modifier.weight(1f))
+          }
+        } else {
+          inspection.uint16BE?.let {
+            TypeDecodeBadge(label = "uint16 (BE)", value = "$it (0x%04X)".format(it), modifier = Modifier.weight(1f))
+          }
+          inspection.uint16LE?.let {
+            TypeDecodeBadge(label = "uint16 (LE)", value = "$it (0x%04X)".format(it), modifier = Modifier.weight(1f))
+          }
+          inspection.int32BE?.let {
+            TypeDecodeBadge(label = "int32 (BE)", value = it.toString(), modifier = Modifier.weight(1f))
+          }
+          inspection.float32BE?.let {
+            TypeDecodeBadge(label = "float32 (BE)", value = "%.4f".format(it), modifier = Modifier.weight(1f))
+          }
         }
       }
 

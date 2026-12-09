@@ -84,11 +84,13 @@ fun StructureFieldsView(
   onJumpToOffset: (Int) -> Unit,
   onAddCustomTemplate: (String, String, List<StructFieldDefinition>) -> Unit,
   modifier: Modifier = Modifier,
+  onJumpToRange: ((Int, Int) -> Unit)? = null,
 ) {
   var showTemplateDropdown by remember { mutableStateOf(false) }
   var fieldToEdit by remember { mutableStateOf<ParsedStructField?>(null) }
   var showCustomStructDialog by remember { mutableStateOf(false) }
   var activeSection by remember { mutableIntStateOf(0) } // 0: Structure Fields, 1: Extracted Strings
+  var stringsFilter by remember { mutableStateOf("") }
 
   Surface(
     modifier = modifier.testTag("structure_fields_view"),
@@ -240,13 +242,15 @@ fun StructureFieldsView(
           selected = activeSection == 0,
           onClick = { activeSection = 0 },
           label = { Text("Fields (${activeStructure?.fields?.size ?: 0})", fontSize = 11.sp) },
-          leadingIcon = { Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.height(14.dp)) }
+          leadingIcon = { Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.height(14.dp)) },
+          modifier = Modifier.testTag("tab_structure_fields")
         )
         FilterChip(
           selected = activeSection == 1,
           onClick = { activeSection = 1 },
           label = { Text("Strings (${extractedStrings.size})", fontSize = 11.sp) },
-          leadingIcon = { Icon(Icons.Default.TextFields, contentDescription = null, modifier = Modifier.height(14.dp)) }
+          leadingIcon = { Icon(Icons.Default.TextFields, contentDescription = null, modifier = Modifier.height(14.dp)) },
+          modifier = Modifier.testTag("tab_extracted_strings")
         )
       }
 
@@ -282,27 +286,41 @@ fun StructureFieldsView(
           }
         }
       } else {
+        val visibleStrings = remember(extractedStrings, stringsFilter) {
+          val q = stringsFilter.trim()
+          if (q.isEmpty()) extractedStrings
+          else extractedStrings.filter { it.text.contains(q, ignoreCase = true) }
+        }
+        OutlinedTextField(
+          value = stringsFilter,
+          onValueChange = { stringsFilter = it },
+          label = { Text("Filter extracted strings", fontSize = 11.sp) },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).testTag("strings_filter_input")
+        )
         // Extracted strings list
-        if (extractedStrings.isEmpty()) {
+        if (visibleStrings.isEmpty()) {
           Box(
-            modifier = Modifier.fillMaxWidth().height(260.dp),
+            modifier = Modifier.fillMaxWidth().height(220.dp),
             contentAlignment = Alignment.Center
           ) {
             Text(
-              text = "No ASCII strings found in binary data.",
+              text = if (extractedStrings.isEmpty()) "No ASCII strings found in binary data." else "No extracted strings match \"$stringsFilter\".",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
           }
         } else {
           LazyColumn(
-            modifier = Modifier.height(300.dp),
+            modifier = Modifier.height(250.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
           ) {
-            itemsIndexed(extractedStrings) { _, strItem ->
+            itemsIndexed(visibleStrings) { _, strItem ->
               ExtractedStringRow(
                 item = strItem,
-                onClick = { onJumpToOffset(strItem.offset) }
+                onClick = {
+                  onJumpToRange?.invoke(strItem.offset, strItem.length) ?: onJumpToOffset(strItem.offset)
+                }
               )
             }
           }
@@ -445,6 +463,7 @@ private fun ExtractedStringRow(
     colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
     modifier = Modifier
       .fillMaxWidth()
+      .testTag("extracted_string_row_${item.offset}")
       .clickable(onClick = onClick)
   ) {
     Row(

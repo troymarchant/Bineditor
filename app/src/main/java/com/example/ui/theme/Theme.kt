@@ -50,9 +50,10 @@ private val LightColorScheme = lightColorScheme(
   onBackground = LightTextPrimary,
   surface = LightSurface,
   onSurface = LightTextPrimary,
-  surfaceVariant = Color(0xFFF1F5F9),
+  surfaceVariant = Color(0xFFE2E8F0),
   onSurfaceVariant = LightTextSecondary,
-  outline = LightBorder,
+  outline = Color(0xFFCBD5E1),
+  error = Color(0xFFE11D48),
 )
 
 @Composable

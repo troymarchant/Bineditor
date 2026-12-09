@@ -65,12 +65,9 @@ fun CompareDialog(
   onLaunchOpenFileToCompare: () -> Unit,
   onDismiss: () -> Unit,
 ) {
-  // By default, compare against another sample or modified baseline
-  var comparedName by remember { mutableStateOf("Stock_Baseline.bin") }
-  var comparedData by remember {
-    val sample = SampleBinaries.list.getOrNull(1) ?: SampleBinaries.list.first()
-    mutableStateOf(sample.data)
-  }
+  var sampleIndex by remember { mutableStateOf(1.coerceAtMost(SampleBinaries.list.lastIndex)) }
+  var comparedName by remember { mutableStateOf(SampleBinaries.list[sampleIndex].name) }
+  var comparedData by remember { mutableStateOf(SampleBinaries.list[sampleIndex].data) }
 
   val comparisonResult = remember(currentData, comparedData, comparedName) {
     CompareManager.compare(currentData, comparedData, comparedName)
@@ -96,7 +93,7 @@ fun CompareDialog(
     text = {
       Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-          text = "Compare current binary against a stock calibration or secondary file to see and merge differences.",
+          text = "Compare current binary against another .BIN file or reference baseline to inspect and merge differences.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -108,10 +105,9 @@ fun CompareDialog(
           colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
           modifier = Modifier.fillMaxWidth()
         ) {
-          Row(
+          Column(
             modifier = Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(8.dp)
           ) {
             Column {
               Text(
@@ -123,16 +119,25 @@ fun CompareDialog(
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
               )
             }
-            FilledTonalButton(
-              onClick = {
-                // Switch comparison baseline to next sample
-                val nextSample = SampleBinaries.list.random()
-                comparedName = nextSample.name
-                comparedData = nextSample.data
-              },
-              modifier = Modifier.height(28.dp)
-            ) {
-              Text("Switch File", fontSize = 10.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                onClick = onLaunchOpenFileToCompare,
+                modifier = Modifier.height(32.dp)
+              ) {
+                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.height(14.dp).padding(end = 4.dp))
+                Text("Open File...", fontSize = 10.sp)
+              }
+              FilledTonalButton(
+                onClick = {
+                  sampleIndex = (sampleIndex + 1) % SampleBinaries.list.size
+                  val nextRef = SampleBinaries.list[sampleIndex]
+                  comparedName = nextRef.name
+                  comparedData = nextRef.data
+                },
+                modifier = Modifier.height(32.dp)
+              ) {
+                Text("Next Reference", fontSize = 10.sp)
+              }
             }
           }
         }

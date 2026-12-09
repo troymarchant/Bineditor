@@ -1,13 +1,19 @@
 package com.example
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import com.example.ui.screens.MainScreen
 import com.example.ui.theme.MyApplicationTheme
@@ -27,8 +33,29 @@ class MainActivity : ComponentActivity() {
     }
 
     setContent {
-      MyApplicationTheme {
-        Surface(modifier = Modifier.fillMaxSize()) {
+      val uiState by viewModel.uiState.collectAsState()
+      val isDarkTheme = uiState.settings.darkThemeEnabled
+
+      SideEffect {
+        enableEdgeToEdge(
+          statusBarStyle = if (isDarkTheme) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+          } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+          },
+          navigationBarStyle = if (isDarkTheme) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+          } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+          }
+        )
+      }
+
+      MyApplicationTheme(darkTheme = isDarkTheme) {
+        Surface(
+          modifier = Modifier.fillMaxSize(),
+          color = MaterialTheme.colorScheme.background
+        ) {
           MainScreen(viewModel = viewModel)
         }
       }
@@ -38,6 +65,11 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(newIntent: Intent) {
     super.onNewIntent(newIntent)
     setIntent(newIntent)
+    if (newIntent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+      viewModel.refreshObdAdapters(this)
+      viewModel.findAndAutoConnectObdxProVt(this, triggerBtDiscoveryIfUnfound = false)
+      return
+    }
     newIntent.data?.let { uri ->
       viewModel.loadFromUri(this, uri)
     }

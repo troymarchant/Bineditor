@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,9 +46,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,6 +70,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.ExtractedString
+import com.example.model.IndexedParameterItem
+import com.example.model.ParameterIndexEngine
+import com.example.model.ParameterSourceKind
 import com.example.model.ParsedStructField
 import com.example.model.ParsedStructure
 import com.example.ui.theme.CyberCyan
@@ -79,6 +84,7 @@ import com.example.viewmodel.FileBookmark
 import com.example.viewmodel.SearchMatchItem
 import com.example.viewmodel.SearchMode
 import com.example.viewmodel.SearchState
+import java.util.Locale
 
 @Composable
 fun SearchAndIndexHubDialog(
@@ -88,15 +94,23 @@ fun SearchAndIndexHubDialog(
   activeStructure: ParsedStructure?,
   extractedStrings: List<ExtractedString>,
   bookmarks: List<FileBookmark>,
+  indexedParameters: List<IndexedParameterItem> = emptyList(),
   onSearch: (String, SearchMode) -> Unit,
   onJumpToOffset: (Int) -> Unit,
   onAddBookmark: (Int, String, String) -> Unit,
   onRemoveBookmark: (Int) -> Unit,
+  onIndexAllParameters: () -> Unit = {},
+  onJumpToIndexedParameter: (IndexedParameterItem) -> Unit = { onJumpToOffset(it.address) },
+  onOpenFindReplace: () -> Unit = {},
   onDismiss: () -> Unit,
 ) {
-  var selectedTab by remember { mutableIntStateOf(0) } // 0: Universal Search, 1: Field & Symbol Index, 2: Memory Sectors, 3: Bookmarks
+  var selectedTab by remember { mutableIntStateOf(0) } // 0: Universal Search, 1: Symbols & Fields, 2: Memory Sectors, 3: Bookmarks, 4: All Parameters
   var universalQuery by remember { mutableStateOf(searchState.query) }
   var indexFilterQuery by remember { mutableStateOf("") }
+  var allParamQuery by remember { mutableStateOf("") }
+  var allParamSourceFilter by remember { mutableStateOf<ParameterSourceKind?>(null) }
+  var allParamAddrFrom by remember { mutableStateOf("") }
+  var allParamAddrTo by remember { mutableStateOf("") }
   var directOffsetInput by remember { mutableStateOf("") }
 
   // New bookmark dialog sub-state
@@ -159,9 +173,10 @@ fun SearchAndIndexHubDialog(
         Spacer(modifier = Modifier.height(10.dp))
 
         // Navigation Tabs
-        TabRow(
+        ScrollableTabRow(
           selectedTabIndex = selectedTab,
-          containerColor = MaterialTheme.colorScheme.surfaceVariant
+          containerColor = MaterialTheme.colorScheme.surfaceVariant,
+          edgePadding = 4.dp
         ) {
           Tab(
             selected = selectedTab == 0,
@@ -186,6 +201,13 @@ fun SearchAndIndexHubDialog(
             onClick = { selectedTab = 3 },
             text = { Text("Bookmarks (${bookmarks.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
             icon = { Icon(Icons.Default.Bookmark, contentDescription = null, modifier = Modifier.height(14.dp)) }
+          )
+          Tab(
+            selected = selectedTab == 4,
+            onClick = { selectedTab = 4 },
+            text = { Text("All Params (${indexedParameters.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+            icon = { Icon(Icons.Default.Tune, contentDescription = null, tint = NeonAmber, modifier = Modifier.height(14.dp)) },
+            modifier = Modifier.testTag("tab_all_parameters_index")
           )
         }
 
@@ -261,6 +283,18 @@ fun SearchAndIndexHubDialog(
                   onClick = { onSearch(universalQuery, SearchMode.ASCII_EXACT) },
                   label = { Text("Text Exact (Aa)", fontSize = 11.sp) }
                 )
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                TextButton(
+                  onClick = {
+                    onDismiss()
+                    onOpenFindReplace()
+                  },
+                  modifier = Modifier.testTag("hub_btn_open_find_replace")
+                ) {
+                  Text("Find & Replace…", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = NeonAmber)
+                }
               }
 
               Spacer(modifier = Modifier.height(8.dp))
@@ -823,6 +857,156 @@ fun SearchAndIndexHubDialog(
                         IconButton(onClick = { onRemoveBookmark(bm.offset) }) {
                           Icon(Icons.Default.Delete, contentDescription = "Delete", tint = NeonRose, modifier = Modifier.height(16.dp))
                         }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          4 -> {
+            // TAB 4: All Supported Parameters Index (EFILive, HP Tuners VCM, XDF, WinOLS, Potential Maps, Structs)
+            val minAddr = remember(allParamAddrFrom) { ParameterIndexEngine.parseHexAddressOrNull(allParamAddrFrom) }
+            val maxAddr = remember(allParamAddrTo) { ParameterIndexEngine.parseHexAddressOrNull(allParamAddrTo) }
+            val filteredParams = remember(indexedParameters, allParamQuery, allParamSourceFilter, minAddr, maxAddr) {
+              ParameterIndexEngine.filterParameters(
+                items = indexedParameters,
+                query = allParamQuery,
+                sourceFilter = allParamSourceFilter,
+                minAddress = minAddr,
+                maxAddress = maxAddr,
+              )
+            }
+            val folders = remember(filteredParams) { ParameterIndexEngine.groupIntoHierarchy(filteredParams) }
+
+            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Text(
+                  text = "UNIFIED ECU PARAMETER INDEX (${filteredParams.size}/${indexedParameters.size})",
+                  style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, color = NeonAmber)
+                )
+                Button(
+                  onClick = onIndexAllParameters,
+                  colors = ButtonDefaults.buttonColors(containerColor = NeonEmerald),
+                  modifier = Modifier.testTag("btn_load_index_all_params")
+                ) {
+                  Text("Load & Index All", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                }
+              }
+
+              OutlinedTextField(
+                value = allParamQuery,
+                onValueChange = { allParamQuery = it },
+                placeholder = { Text("Search EFILive (B5913), HP Tuners (HPT-), XDF, WinOLS or 0x...", fontSize = 11.sp) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = CyberCyan) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("all_params_search_input")
+              )
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                OutlinedTextField(
+                  value = allParamAddrFrom,
+                  onValueChange = { allParamAddrFrom = it },
+                  placeholder = { Text("0xFrom", fontSize = 10.sp) },
+                  singleLine = true,
+                  textStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                  modifier = Modifier.weight(1f).testTag("all_params_addr_from")
+                )
+                OutlinedTextField(
+                  value = allParamAddrTo,
+                  onValueChange = { allParamAddrTo = it },
+                  placeholder = { Text("0xTo", fontSize = 10.sp) },
+                  singleLine = true,
+                  textStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                  modifier = Modifier.weight(1f).testTag("all_params_addr_to")
+                )
+              }
+
+              Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                FilterChip(
+                  selected = allParamSourceFilter == null,
+                  onClick = { allParamSourceFilter = null },
+                  label = { Text("All (${indexedParameters.size})", fontSize = 10.sp) }
+                )
+                listOf(
+                  ParameterSourceKind.EFILIVE_PID,
+                  ParameterSourceKind.HPTUNERS_PARAM,
+                  ParameterSourceKind.XDF_TABLE,
+                  ParameterSourceKind.XDF_SCALAR,
+                  ParameterSourceKind.WINOLS_PROJECT,
+                  ParameterSourceKind.WINOLS_POTENTIAL,
+                  ParameterSourceKind.STRUCT_FIELD,
+                ).forEach { kind ->
+                  FilterChip(
+                    selected = allParamSourceFilter == kind,
+                    onClick = { allParamSourceFilter = if (allParamSourceFilter == kind) null else kind },
+                    label = { Text(kind.label, fontSize = 10.sp) },
+                    modifier = Modifier.testTag("filter_param_source_${kind.name.lowercase(Locale.US)}")
+                  )
+                }
+              }
+
+              LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+              ) {
+                folders.forEach { folder ->
+                  item(key = "hdr_${folder.folderName}") {
+                    Text(
+                      text = "${folder.folderName} (${folder.items.size})",
+                      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, color = CyberCyan),
+                      modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                    )
+                  }
+                  items(folder.items, key = { it.id }) { param ->
+                    Row(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable {
+                          onJumpToIndexedParameter(param)
+                          onDismiss()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("indexed_param_${param.id}"),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically
+                    ) {
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(param.name, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                        Text(
+                          text = "${param.sourceKind.label} • ${param.dimensionsLabel}",
+                          fontSize = 9.sp,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                      }
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                          text = "0x%04X".format(Locale.US, param.address),
+                          fontFamily = FontFamily.Monospace,
+                          fontSize = 10.sp,
+                          fontWeight = FontWeight.Bold,
+                          color = NeonAmber
+                        )
+                        Text(
+                          text = param.liveValuePreview,
+                          fontFamily = FontFamily.Monospace,
+                          fontSize = 9.sp,
+                          color = NeonEmerald
+                        )
                       }
                     }
                   }
