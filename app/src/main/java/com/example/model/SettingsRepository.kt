@@ -36,6 +36,7 @@ object SettingsRepository {
     val OBDX_MAX_BLOCK_BYTES = intPreferencesKey("obdx_max_block_bytes")
     val CONFIRM_BEFORE_FLASH_WRITE = booleanPreferencesKey("confirm_before_flash_write")
     val DESKTOP_HOVER_HIGHLIGHT = booleanPreferencesKey("desktop_hover_highlight")
+    val PRIVACY_POLICY_URL = stringPreferencesKey("privacy_policy_url")
   }
 
   fun observeSettings(context: Context): Flow<AppSettingsState> {
@@ -70,6 +71,9 @@ object SettingsRepository {
           obdxMaxBlockBytes = (prefs[Keys.OBDX_MAX_BLOCK_BYTES] ?: 4096).coerceIn(512, 4096),
           confirmBeforeFlashWrite = prefs[Keys.CONFIRM_BEFORE_FLASH_WRITE] ?: true,
           desktopHoverHighlightEnabled = prefs[Keys.DESKTOP_HOVER_HIGHLIGHT] ?: true,
+          privacyPolicyUrl = prefs[Keys.PRIVACY_POLICY_URL]?.let {
+            PrivacyPolicyCatalog.sanitizeHttpUrl(it)
+          } ?: PrivacyPolicyCatalog.DEFAULT_PRIVACY_POLICY_URL,
         )
       }
   }
@@ -93,6 +97,8 @@ object SettingsRepository {
       prefs[Keys.OBDX_MAX_BLOCK_BYTES] = state.obdxMaxBlockBytes
       prefs[Keys.CONFIRM_BEFORE_FLASH_WRITE] = state.confirmBeforeFlashWrite
       prefs[Keys.DESKTOP_HOVER_HIGHLIGHT] = state.desktopHoverHighlightEnabled
+      prefs[Keys.PRIVACY_POLICY_URL] = PrivacyPolicyCatalog.sanitizeHttpUrl(state.privacyPolicyUrl)
+        ?: PrivacyPolicyCatalog.DEFAULT_PRIVACY_POLICY_URL
     }
   }
 }

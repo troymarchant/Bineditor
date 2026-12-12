@@ -174,10 +174,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.BatchInputFile
 import com.example.model.PlayBillingManager
+import com.example.model.PrivacyPolicyCatalog
 import com.example.ui.components.BatchMacroDialog
 import com.example.ui.components.DependencyFlowchartView
 import com.example.ui.components.ObdDiagnosticsView
 import com.example.ui.components.OverviewDashboardView
+import com.example.ui.components.PrivacyPolicyDialog
 import com.example.ui.components.ProUpgradeDialog
 import com.example.ui.components.SnapshotHistoryDialog
 import java.util.Locale
@@ -286,6 +288,7 @@ fun MainScreen(
   var showBatchMacroDialog by remember { mutableStateOf(false) }
   var showSnapshotHistoryDialog by remember { mutableStateOf(false) }
   var showProUpgradeDialog by remember { mutableStateOf(false) }
+  var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
   var showTranslatorSidePanelOnCompact by remember { mutableStateOf(false) }
   var wideSidePanelTab by remember { mutableStateOf(0) }
   var isRangePickMode by remember { mutableStateOf(false) }
@@ -1952,6 +1955,27 @@ fun MainScreen(
               playBillingState = uiState.playBillingState,
               onOpenProUpgrade = { showProUpgradeDialog = true },
               onRestoreProPurchase = { viewModel.restorePlayPurchases(context) },
+              proMemberRecord = uiState.proMemberRecord,
+              onSetPrivacyPolicyUrl = { url -> viewModel.setPrivacyPolicyUrl(url) },
+              onOpenPrivacyPolicy = { showPrivacyPolicyDialog = true },
+              onOpenPrivacyUrlInBrowser = { rawUrl ->
+                val validUrl = PrivacyPolicyCatalog.sanitizeHttpUrl(rawUrl)
+                if (validUrl == null) {
+                  viewModel.showMessage("Invalid Privacy Policy URL.", isError = true)
+                } else {
+                  runCatching {
+                    val intent = android.content.Intent(
+                      android.content.Intent.ACTION_VIEW,
+                      android.net.Uri.parse(validUrl),
+                    )
+                    context.startActivity(intent)
+                  }.onFailure {
+                    viewModel.showMessage("No browser found; copied Privacy Policy URL instead.")
+                    copyToClipboard(validUrl)
+                  }
+                }
+              },
+              onCopyPrivacyUrl = { url -> copyToClipboard(url) },
               modifier = Modifier.fillMaxSize()
             )
           }
@@ -2284,6 +2308,42 @@ fun MainScreen(
       onRestorePurchase = { viewModel.restorePlayPurchases(context) },
       onRefreshCatalog = { viewModel.refreshPlayBilling(context) },
       onDismiss = { showProUpgradeDialog = false },
+      cloudUserEmail = uiState.cloudUserEmail,
+      proMemberRecord = uiState.proMemberRecord,
+      proMemberRoster = uiState.proMemberRoster,
+      isCurrentUserAdmin = uiState.isCurrentUserAdmin,
+      isProMemberSyncing = uiState.isProMemberSyncing,
+      onSignInWithGoogle = { viewModel.signInWithGoogle(context) },
+      onSignOut = { viewModel.signOutCloud(context) },
+      onSyncProMember = { username -> viewModel.syncProMemberAccount(context, username) },
+      onUpdateProUsername = { username -> viewModel.updateProMemberUsername(context, username) },
+      onDeleteProMember = { viewModel.deleteProMemberAccount(context) },
+      onOpenPrivacyPolicy = { showPrivacyPolicyDialog = true },
+    )
+  }
+
+  if (showPrivacyPolicyDialog) {
+    PrivacyPolicyDialog(
+      privacyPolicyUrl = uiState.settings.privacyPolicyUrl,
+      onOpenUrlInBrowser = { rawUrl ->
+        val validUrl = PrivacyPolicyCatalog.sanitizeHttpUrl(rawUrl)
+        if (validUrl == null) {
+          viewModel.showMessage("Invalid Privacy Policy URL.", isError = true)
+        } else {
+          runCatching {
+            val intent = android.content.Intent(
+              android.content.Intent.ACTION_VIEW,
+              android.net.Uri.parse(validUrl),
+            )
+            context.startActivity(intent)
+          }.onFailure {
+            viewModel.showMessage("No browser found; copied Privacy Policy URL instead.")
+            copyToClipboard(validUrl)
+          }
+        }
+      },
+      onCopyUrl = { url -> copyToClipboard(url) },
+      onDismiss = { showPrivacyPolicyDialog = false },
     )
   }
 
@@ -2314,7 +2374,8 @@ fun MainScreen(
       onSignInWithGoogle = { viewModel.signInWithGoogle(context) },
       onSyncActiveBinary = { notes -> viewModel.syncActiveBinaryToCloud(context, notes) },
       onSignOut = { viewModel.signOutCloud(context) },
-      onDismiss = { showCloudSyncDialog = false }
+      onDismiss = { showCloudSyncDialog = false },
+      onOpenPrivacyPolicy = { showPrivacyPolicyDialog = true },
     )
   }
 

@@ -93,4 +93,6 @@ data class AppSettingsState(
   val confirmBeforeFlashWrite: Boolean = true,
   // Windows & Desktop Ergonomics
   val desktopHoverHighlightEnabled: Boolean = true,
+  // Privacy Policy Hosted URL (Google Play Console App Content)
+  val privacyPolicyUrl: String = PrivacyPolicyCatalog.DEFAULT_PRIVACY_POLICY_URL,
 )

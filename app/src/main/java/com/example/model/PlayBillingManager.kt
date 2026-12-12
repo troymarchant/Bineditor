@@ -45,6 +45,7 @@ data class PlayBillingUiState(
   val formattedPrice: String? = null,
   val purchaseOrderId: String? = null,
   val purchaseTimeMs: Long? = null,
+  val purchaseTokenHash: String? = null,
   val isAcknowledged: Boolean = false,
   val statusMessage: String = "Ready to connect with Google Play Billing",
   val lastError: String? = null,
@@ -70,7 +71,14 @@ class PlayBillingManager(
     private const val KEY_IS_PRO = "verified_pro_unlocked"
     private const val KEY_ORDER_ID = "verified_pro_order_id"
     private const val KEY_PURCHASE_TIME = "verified_pro_purchase_time"
+    private const val KEY_TOKEN_HASH = "verified_pro_token_hash"
     private const val KEY_ACKNOWLEDGED = "verified_pro_acknowledged"
+
+    fun sha256Hex(raw: String): String {
+      val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(raw.toByteArray(Charsets.UTF_8))
+      return digest.joinToString("") { "%02x".format(it) }
+    }
 
     fun evaluatePurchases(
       purchases: List<Purchase>,
@@ -143,11 +151,13 @@ class PlayBillingManager(
     val cachedUnlocked = prefs.getBoolean(KEY_IS_PRO, false)
     val cachedOrderId = prefs.getString(KEY_ORDER_ID, null)
     val cachedTime = prefs.getLong(KEY_PURCHASE_TIME, 0L).takeIf { it > 0L }
+    val cachedTokenHash = prefs.getString(KEY_TOKEN_HASH, null)
     val cachedAck = prefs.getBoolean(KEY_ACKNOWLEDGED, false)
     return PlayBillingUiState(
       isProUnlocked = cachedUnlocked,
       purchaseOrderId = cachedOrderId,
       purchaseTimeMs = cachedTime,
+      purchaseTokenHash = cachedTokenHash,
       isAcknowledged = cachedAck,
       statusMessage = if (cachedUnlocked) {
         "Pro License active — verifying with Google Play..."
@@ -388,10 +398,12 @@ class PlayBillingManager(
 
     if (eval.isUnlocked && eval.activePurchase != null) {
       val p = eval.activePurchase
+      val tokenHash = p.purchaseToken.takeIf { it.isNotBlank() }?.let { sha256Hex(it) }
       prefs.edit()
         .putBoolean(KEY_IS_PRO, true)
         .putString(KEY_ORDER_ID, p.orderId)
         .putLong(KEY_PURCHASE_TIME, p.purchaseTime)
+        .putString(KEY_TOKEN_HASH, tokenHash)
         .putBoolean(KEY_ACKNOWLEDGED, allAcknowledged)
         .apply()
 
@@ -402,6 +414,7 @@ class PlayBillingManager(
           isBusy = false,
           purchaseOrderId = p.orderId,
           purchaseTimeMs = p.purchaseTime,
+          purchaseTokenHash = tokenHash,
           isAcknowledged = allAcknowledged,
           lastError = null,
           statusMessage = "HexBin Pro Unlocked (${p.orderId ?: "Google Play Verified"})",
@@ -428,6 +441,7 @@ class PlayBillingManager(
           .putBoolean(KEY_IS_PRO, false)
           .remove(KEY_ORDER_ID)
           .remove(KEY_PURCHASE_TIME)
+          .remove(KEY_TOKEN_HASH)
           .putBoolean(KEY_ACKNOWLEDGED, false)
           .apply()
       }
@@ -439,6 +453,7 @@ class PlayBillingManager(
           isBusy = false,
           purchaseOrderId = if (stillUnlocked) st.purchaseOrderId else null,
           purchaseTimeMs = if (stillUnlocked) st.purchaseTimeMs else null,
+          purchaseTokenHash = if (stillUnlocked) st.purchaseTokenHash else null,
           isAcknowledged = if (stillUnlocked) st.isAcknowledged else false,
         )
       }

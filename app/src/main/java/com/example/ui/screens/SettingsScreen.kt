@@ -28,10 +28,13 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
@@ -47,12 +50,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +79,7 @@ import com.example.model.EndiannessPreference
 import com.example.model.NumberFormatRadix
 import com.example.model.PlayBillingManager
 import com.example.model.PlayBillingUiState
+import com.example.model.ProMemberRecord
 import com.example.ui.theme.ByteAscii
 import com.example.ui.theme.ByteHigh
 import com.example.ui.theme.ByteNull
@@ -112,9 +122,18 @@ fun SettingsScreen(
   playBillingState: PlayBillingUiState = PlayBillingUiState(),
   onOpenProUpgrade: () -> Unit = {},
   onRestoreProPurchase: () -> Unit = {},
+  proMemberRecord: ProMemberRecord? = null,
+  onSetPrivacyPolicyUrl: (String) -> Boolean = { true },
+  onOpenPrivacyPolicy: () -> Unit = {},
+  onOpenPrivacyUrlInBrowser: (String) -> Unit = {},
+  onCopyPrivacyUrl: (String) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler { onNavigateBack() }
+  var privacyUrlDraft by remember { mutableStateOf(settings.privacyPolicyUrl) }
+  LaunchedEffect(settings.privacyPolicyUrl) {
+    privacyUrlDraft = settings.privacyPolicyUrl
+  }
 
   Column(
     modifier = modifier
@@ -226,6 +245,17 @@ fun SettingsScreen(
             fontSize = 11.sp
           )
         )
+        if (proMemberRecord != null) {
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = "Pro Member DB: @${proMemberRecord.username} (${proMemberRecord.email})",
+            style = MaterialTheme.typography.bodySmall.copy(
+              color = CyberCyan,
+              fontFamily = FontFamily.Monospace,
+              fontSize = 11.sp
+            )
+          )
+        }
         Spacer(modifier = Modifier.height(10.dp))
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -874,6 +904,77 @@ fun SettingsScreen(
           accentColor = CyberCyan,
           testTag = "settings_switch_desktop_hover"
         )
+      }
+
+      // 6. PRIVACY POLICY & PLAY CONSOLE HOSTED URL
+      SettingsSectionCard(
+        title = "PRIVACY POLICY & PLAY CONSOLE URL",
+        subtitle = "View policy disclosures, copy the hosted HTTPS URL for Play Console, or configure your hosting domain",
+        icon = Icons.Default.PrivacyTip,
+        accentColor = CyberCyan
+      ) {
+        OutlinedTextField(
+          value = privacyUrlDraft,
+          onValueChange = { privacyUrlDraft = it },
+          label = { Text("Hosted Privacy Policy HTTPS URL") },
+          singleLine = true,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_input_privacy_url")
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Button(
+            onClick = { onSetPrivacyPolicyUrl(privacyUrlDraft) },
+            colors = ButtonDefaults.buttonColors(containerColor = NeonEmerald, contentColor = Color.Black),
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = 48.dp)
+              .testTag("settings_btn_save_privacy_url")
+          ) {
+            Text("Save URL", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+          OutlinedButton(
+            onClick = onOpenPrivacyPolicy,
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = 48.dp)
+              .testTag("settings_btn_view_privacy_policy")
+          ) {
+            Text("View Policy", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          OutlinedButton(
+            onClick = { onOpenPrivacyUrlInBrowser(settings.privacyPolicyUrl) },
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = 48.dp)
+              .testTag("settings_btn_open_privacy_url")
+          ) {
+            Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Open URL", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+          OutlinedButton(
+            onClick = { onCopyPrivacyUrl(settings.privacyPolicyUrl) },
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = 48.dp)
+              .testTag("settings_btn_copy_privacy_url")
+          ) {
+            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Copy URL", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+        }
       }
 
       Spacer(modifier = Modifier.height(16.dp))

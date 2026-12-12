@@ -1,49 +1,119 @@
 {
   "entities": {
     "UserProfile": {
-      "collection": "users",
-      "path": "/users/{userId}",
-      "description": "User profile with display name and cloud sync settings",
-      "fields": {
-        "userId": { "type": "string", "description": "Unique Google user ID" },
-        "email": { "type": "string", "description": "User email address" },
+      "title": "UserProfile",
+      "description": "User profile with display name and cloud sync preferences",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Unique Firebase Auth UID" },
+        "email": { "type": "string", "description": "Verified account email address" },
         "displayName": { "type": "string", "description": "User display name" },
-        "photoUrl": { "type": "string", "description": "Avatar photo URL" },
-        "updatedAt": { "type": "number", "description": "Timestamp of last update" }
-      }
+        "photoUrl": { "type": "string", "description": "Optional avatar photo URL" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "updatedAt"]
     },
     "BinaryFileMetadata": {
-      "collection": "files",
-      "path": "/users/{userId}/files/{fileId}",
-      "description": "Cloud metadata and calibration profile for binary files",
-      "fields": {
+      "title": "BinaryFileMetadata",
+      "description": "Cloud metadata and calibration profile summary for binary files",
+      "type": "object",
+      "properties": {
         "fileId": { "type": "string", "description": "Unique file record ID" },
-        "userId": { "type": "string", "description": "Owner user ID" },
-        "fileName": { "type": "string", "description": "Name of binary file (e.g. 12212156_LS1.bin)" },
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "fileName": { "type": "string", "description": "Name of binary file" },
         "fileSizeBytes": { "type": "number", "description": "Size in bytes" },
         "crc32Hex": { "type": "string", "description": "CRC32 checksum" },
         "sha256Hex": { "type": "string", "description": "SHA256 hash" },
         "entropy": { "type": "number", "description": "Shannon entropy score" },
-        "ecmFamily": { "type": "string", "description": "ECU/ECM family (e.g. GM LS1, E38, Bosch ME7)" },
-        "scalarsSummary": { "type": "string", "description": "JSON string summary of edited scalars" },
-        "xdfProfileName": { "type": "string", "description": "Associated TunerPro XDF profile" },
+        "ecmFamily": { "type": "string", "description": "Detected controller or binary family" },
+        "xdfProfileName": { "type": "string", "description": "Associated XDF definition name" },
+        "scalarsSummary": { "type": "string", "description": "Summary of edited calibration scalars" },
         "notes": { "type": "string", "description": "User notes and calibration comments" },
-        "updatedAt": { "type": "number", "description": "Epoch timestamp" }
-      }
+        "updatedAt": { "type": "number", "description": "Epoch millisecond timestamp" }
+      },
+      "required": ["fileId", "userId", "fileName", "fileSizeBytes", "updatedAt"]
     },
     "UserBookmark": {
-      "collection": "bookmarks",
-      "path": "/users/{userId}/bookmarks/{bookmarkId}",
+      "title": "UserBookmark",
       "description": "User saved memory offsets and labels",
-      "fields": {
+      "type": "object",
+      "properties": {
         "bookmarkId": { "type": "string", "description": "Unique bookmark ID" },
-        "userId": { "type": "string", "description": "Owner user ID" },
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
         "fileName": { "type": "string", "description": "Binary file name" },
         "offset": { "type": "number", "description": "Byte offset in memory" },
         "label": { "type": "string", "description": "Bookmark title" },
         "note": { "type": "string", "description": "Annotation or description" },
-        "timestamp": { "type": "number", "description": "Creation timestamp" }
-      }
+        "timestamp": { "type": "number", "description": "Creation epoch timestamp" }
+      },
+      "required": ["bookmarkId", "userId", "fileName", "offset", "label", "timestamp"]
+    },
+    "XdfDefinition": {
+      "title": "XdfDefinition",
+      "description": "User custom XDF calibration definition metadata",
+      "type": "object",
+      "properties": {
+        "defId": { "type": "string", "description": "Unique definition ID" },
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "title": { "type": "string", "description": "Definition title" },
+        "xmlContent": { "type": "string", "description": "XDF XML content" },
+        "updatedAt": { "type": "number", "description": "Epoch timestamp" }
+      },
+      "required": ["defId", "userId", "title", "updatedAt"]
+    },
+    "ProMember": {
+      "title": "ProMember",
+      "description": "Paying HexBin Pro member account record linked to Google Sign-In UID and Google Play purchase order",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "username": { "type": "string", "description": "Member handle (3..30 chars, [a-zA-Z0-9_.-]+)" },
+        "email": { "type": "string", "description": "Verified sign-in email address" },
+        "displayName": { "type": "string", "description": "Optional display name" },
+        "productId": { "type": "string", "description": "Google Play SKU (hexbin_pro_unlock)" },
+        "orderId": { "type": "string", "description": "Verified Google Play Order ID" },
+        "purchaseTokenHash": { "type": "string", "description": "SHA-256 hex digest of Google Play purchaseToken (64 chars)" },
+        "proActive": { "type": "boolean", "description": "Whether Pro unlock is currently active" },
+        "purchaseStateLabel": { "type": "string", "enum": ["PURCHASED", "PENDING"], "description": "Purchase verification status" },
+        "purchasedAtMs": { "type": "number", "description": "Google Play purchase timestamp in epoch ms" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable creation server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": [
+        "userId",
+        "username",
+        "email",
+        "productId",
+        "orderId",
+        "purchaseTokenHash",
+        "proActive",
+        "purchaseStateLabel",
+        "purchasedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile document"
+    },
+    "/users/{userId}/files/{fileId}": {
+      "schema": { "$ref": "#/entities/BinaryFileMetadata" },
+      "description": "User-owned binary metadata and calibration summaries"
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/UserBookmark" },
+      "description": "User-owned hex memory bookmarks"
+    },
+    "/users/{userId}/xdf_definitions/{defId}": {
+      "schema": { "$ref": "#/entities/XdfDefinition" },
+      "description": "User-owned custom XDF definitions"
+    },
+    "/pro_members/{userId}": {
+      "schema": { "$ref": "#/entities/ProMember" },
+      "description": "Verified paying HexBin Pro members database isolated per user with admin roster read access"
     }
   }
 }

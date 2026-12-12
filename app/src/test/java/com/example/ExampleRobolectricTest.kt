@@ -310,9 +310,9 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `test version 21 build config and 3D LS1 VE XDF table selection`() {
-    assertEquals("21.0", BuildConfig.VERSION_NAME)
-    assertEquals(21, BuildConfig.VERSION_CODE)
+  fun `test version 22 build config and 3D LS1 VE XDF table selection`() {
+    assertEquals("22.0", BuildConfig.VERSION_NAME)
+    assertEquals(22, BuildConfig.VERSION_CODE)
 
     val ls1Sample = com.example.model.SampleBinaries.list.firstOrNull {
       it.name == "LS1_0411_VE_Spark.bin"

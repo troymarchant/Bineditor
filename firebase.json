@@ -1,7 +1,17 @@
 {
-  "firestore": {
-    "rules": "firestore.rules",
-    "indexes": "firestore.indexes.json",
-    "database": "ai-studio-android-binmaste-5c030e77-8096-407e-b32c-b2e536c66cc4"
+  "firestore": [
+    {
+      "database": "ai-studio-android-binmaste-5c030e77-8096-407e-b32c-b2e536c66cc4",
+      "rules": "firestore.rules"
+    }
+  ],
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8085
+    },
+    "ui": {
+      "enabled": false
+    }
   }
 }

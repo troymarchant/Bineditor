@@ -75,6 +75,7 @@ fun CloudSyncDialog(
   onSyncActiveBinary: (notes: String) -> Unit,
   onSignOut: () -> Unit,
   onDismiss: () -> Unit,
+  onOpenPrivacyPolicy: () -> Unit = {},
 ) {
   var userNotes by remember { mutableStateOf("") }
 
@@ -248,17 +249,26 @@ fun CloudSyncDialog(
         // Security notice
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-          verticalAlignment = Alignment.CenterVertically
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.height(14.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text = "Zero-trust user isolation: Only your authenticated account can access this data.",
-            style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-          )
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "Zero-trust isolation: Only your account can access this data.",
+              style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+            )
+          }
+          TextButton(
+            onClick = onOpenPrivacyPolicy,
+            modifier = Modifier.testTag("button_cloud_privacy_policy"),
+          ) {
+            Text("Privacy Policy", fontSize = 11.sp, color = CyberCyan, fontWeight = FontWeight.SemiBold)
+          }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         // Action Button
         Button(

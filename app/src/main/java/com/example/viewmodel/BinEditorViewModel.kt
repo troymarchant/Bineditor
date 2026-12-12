@@ -53,10 +53,15 @@ import com.example.model.ParsedStructure
 import com.example.model.PhysicalUnitMode
 import com.example.model.PlayBillingManager
 import com.example.model.PlayBillingUiState
+import com.example.model.PrivacyPolicyCatalog
+import com.example.model.ProMemberRecord
 import com.example.model.SampleBinaries
 import com.example.model.SampleBinaryItem
 import com.example.model.SaveFormat
 import com.example.model.SettingsRepository
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
 import com.example.model.StructFieldDefinition
 import com.example.model.StructTemplate
 import com.example.model.StructureDetector
@@ -234,6 +239,12 @@ data class BinEditorUiState(
   // Cloud Firestore Sync state
   val isCloudSyncing: Boolean = false,
   val cloudUserEmail: String? = null,
+  // Pro Members Database state (Firestore /pro_members/{userId})
+  val proMemberRecord: ProMemberRecord? = null,
+  val proMemberRoster: List<ProMemberRecord> = emptyList(),
+  val isProMemberSyncing: Boolean = false,
+  val isCurrentUserAdmin: Boolean = false,
+  val proMemberErrorMessage: String? = null,
   // User Preferences & App Settings
   val settings: AppSettingsState = AppSettingsState(),
   // 2D/3D Table Selection & Graphing State
@@ -288,6 +299,8 @@ class BinEditorViewModel : ViewModel() {
   private var appContext: Context? = null
   private var settingsAttached = false
   private var obdBtDiscoveryJob: Job? = null
+  private var proMemberObserverJob: Job? = null
+  private var proRosterObserverJob: Job? = null
   private var playBillingManager: PlayBillingManager? = null
   var pendingWindowsArtifact: com.example.model.WindowsDownloadArtifact? = null
 
@@ -301,8 +314,12 @@ class BinEditorViewModel : ViewModel() {
       val syncManager = CloudSyncManager(context.applicationContext)
       syncManager.currentUser?.let { user ->
         _uiState.update {
-          it.copy(cloudUserEmail = user.email ?: user.displayName ?: "Connected")
+          it.copy(
+            cloudUserEmail = user.email ?: user.displayName ?: "Connected",
+            isCurrentUserAdmin = syncManager.isCurrentUserVerifiedAdmin,
+          )
         }
+        startProMemberObservers(context.applicationContext)
       }
     }
 
@@ -418,6 +435,17 @@ class BinEditorViewModel : ViewModel() {
 
   fun setDesktopHoverHighlightEnabled(enabled: Boolean) {
     updateSettings { it.copy(desktopHoverHighlightEnabled = enabled) }
+  }
+
+  fun setPrivacyPolicyUrl(rawUrl: String): Boolean {
+    val sanitized = PrivacyPolicyCatalog.sanitizeHttpUrl(rawUrl)
+    if (sanitized == null) {
+      showMessage("Enter a valid https:// or http:// Privacy Policy URL.", isError = true)
+      return false
+    }
+    updateSettings { it.copy(privacyPolicyUrl = sanitized) }
+    showMessage("Privacy Policy URL updated")
+    return true
   }
 
   fun setTableSelection(selection: TableSelectionRange) {
@@ -2292,7 +2320,7 @@ class BinEditorViewModel : ViewModel() {
 
   fun signInWithGoogle(context: Context) {
     viewModelScope.launch {
-      _uiState.update { it.copy(isCloudSyncing = true) }
+      _uiState.update { it.copy(isCloudSyncing = true, proMemberErrorMessage = null) }
       val syncManager = CloudSyncManager(context)
       val result = syncManager.signInWithGoogle()
       result.onSuccess { user ->
@@ -2300,14 +2328,168 @@ class BinEditorViewModel : ViewModel() {
           it.copy(
             isCloudSyncing = false,
             cloudUserEmail = user.email ?: user.displayName ?: "Connected",
+            isCurrentUserAdmin = syncManager.isCurrentUserVerifiedAdmin,
             uiMessage = UiMessage("Signed in with Google as ${user.email ?: "Account"}")
           )
         }
+        startProMemberObservers(context.applicationContext)
       }.onFailure { err ->
         _uiState.update {
           it.copy(
             isCloudSyncing = false,
             uiMessage = UiMessage("Sign-in cancelled or failed: ${err.message ?: "Cancelled"}", isError = true)
+          )
+        }
+      }
+    }
+  }
+
+  private fun startProMemberObservers(context: Context) {
+    proMemberObserverJob?.cancel()
+    proRosterObserverJob?.cancel()
+    val syncManager = CloudSyncManager(context.applicationContext)
+    val user = syncManager.currentUser ?: return
+
+    proMemberObserverJob = viewModelScope.launch {
+      syncManager.observeOwnProMemberRecord()
+        .catch { error ->
+          val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+          if (firestoreError == null && error is CancellationException) throw error
+          val rootMsg = (firestoreError ?: error).localizedMessage ?: "Failed to load Pro member profile"
+          _uiState.update { it.copy(proMemberErrorMessage = rootMsg) }
+        }
+        .collect { record ->
+          _uiState.update {
+            it.copy(
+              proMemberRecord = record,
+              proMemberErrorMessage = null,
+            )
+          }
+        }
+    }
+
+    if (syncManager.isCurrentUserVerifiedAdmin) {
+      proRosterObserverJob = viewModelScope.launch {
+        syncManager.observeAllProMembersForAdmin()
+          .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+              .filterIsInstance<FirebaseFirestoreException>()
+              .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            val rootMsg = (firestoreError ?: error).localizedMessage ?: "Failed to load Pro roster"
+            _uiState.update { it.copy(proMemberErrorMessage = rootMsg) }
+          }
+          .collect { roster ->
+            _uiState.update { it.copy(proMemberRoster = roster) }
+          }
+      }
+    } else {
+      _uiState.update { it.copy(proMemberRoster = emptyList()) }
+    }
+  }
+
+  fun syncProMemberAccount(context: Context, usernameInput: String) {
+    val cleanUsername = usernameInput.trim()
+    if (!CloudSyncManager.isValidProUsername(cleanUsername)) {
+      showMessage("Username must be 3-30 chars (letters, digits, '_', '.', '-').", isError = true)
+      return
+    }
+    val billing = _uiState.value.playBillingState
+    val orderId = billing.purchaseOrderId
+    val tokenHash = billing.purchaseTokenHash
+    if (!billing.isProUnlocked || orderId.isNullOrBlank() || tokenHash.isNullOrBlank()) {
+      showMessage(
+        "Complete or restore the Google Play Pro unlock first to register your Pro member account.",
+        isError = true
+      )
+      return
+    }
+
+    viewModelScope.launch {
+      _uiState.update { it.copy(isProMemberSyncing = true, proMemberErrorMessage = null) }
+      val syncManager = CloudSyncManager(context.applicationContext)
+      if (syncManager.currentUser == null) {
+        _uiState.update { it.copy(isProMemberSyncing = false) }
+        showMessage("Sign in with Google first to save your Pro member record.", isError = true)
+        return@launch
+      }
+      val res = syncManager.syncProMemberRecord(
+        username = cleanUsername,
+        orderId = orderId,
+        purchaseTokenHash = tokenHash,
+        purchasedAtMs = billing.purchaseTimeMs ?: System.currentTimeMillis(),
+        productId = billing.productId,
+      )
+      res.onSuccess { saved ->
+        _uiState.update {
+          it.copy(
+            isProMemberSyncing = false,
+            proMemberRecord = saved,
+            proMemberErrorMessage = null,
+            uiMessage = UiMessage("Pro member '@${saved.username}' synced to Firestore database")
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update {
+          it.copy(
+            isProMemberSyncing = false,
+            proMemberErrorMessage = err.message,
+            uiMessage = UiMessage("Pro member sync failed: ${err.message}", isError = true)
+          )
+        }
+      }
+    }
+  }
+
+  fun updateProMemberUsername(context: Context, usernameInput: String) {
+    val cleanUsername = usernameInput.trim()
+    if (!CloudSyncManager.isValidProUsername(cleanUsername)) {
+      showMessage("Username must be 3-30 chars (letters, digits, '_', '.', '-').", isError = true)
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isProMemberSyncing = true, proMemberErrorMessage = null) }
+      val res = CloudSyncManager(context.applicationContext).updateProMemberUsername(cleanUsername)
+      res.onSuccess {
+        _uiState.update {
+          it.copy(
+            isProMemberSyncing = false,
+            proMemberRecord = it.proMemberRecord?.copy(username = cleanUsername),
+            uiMessage = UiMessage("Updated Pro member handle to @$cleanUsername")
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update {
+          it.copy(
+            isProMemberSyncing = false,
+            proMemberErrorMessage = err.message,
+            uiMessage = UiMessage("Username update failed: ${err.message}", isError = true)
+          )
+        }
+      }
+    }
+  }
+
+  fun deleteProMemberAccount(context: Context) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isProMemberSyncing = true, proMemberErrorMessage = null) }
+      val res = CloudSyncManager(context.applicationContext).deleteOwnProMemberRecord()
+      res.onSuccess {
+        _uiState.update {
+          it.copy(
+            isProMemberSyncing = false,
+            proMemberRecord = null,
+            uiMessage = UiMessage("Deleted Pro member database record")
+          )
+        }
+      }.onFailure { err ->
+        _uiState.update {
+          it.copy(
+            isProMemberSyncing = false,
+            proMemberErrorMessage = err.message,
+            uiMessage = UiMessage("Failed to delete Pro member record: ${err.message}", isError = true)
           )
         }
       }
@@ -2349,13 +2531,23 @@ class BinEditorViewModel : ViewModel() {
   }
 
   fun signOutCloud(context: Context) {
-    val syncManager = CloudSyncManager(context)
-    syncManager.signOut()
-    _uiState.update {
-      it.copy(
-        cloudUserEmail = null,
-        uiMessage = UiMessage("Signed out of Google Cloud sync")
-      )
+    proMemberObserverJob?.cancel()
+    proRosterObserverJob?.cancel()
+    proMemberObserverJob = null
+    proRosterObserverJob = null
+    val syncManager = CloudSyncManager(context.applicationContext)
+    viewModelScope.launch {
+      syncManager.signOutSafely()
+      _uiState.update {
+        it.copy(
+          cloudUserEmail = null,
+          proMemberRecord = null,
+          proMemberRoster = emptyList(),
+          isCurrentUserAdmin = false,
+          proMemberErrorMessage = null,
+          uiMessage = UiMessage("Signed out of Google Cloud sync")
+        )
+      }
     }
   }
 

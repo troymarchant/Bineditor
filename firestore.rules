@@ -2,32 +2,166 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isAuthenticated() {
+    // Global safety net: deny all reads and writes unless explicitly matched below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
       return request.auth != null;
     }
 
     function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId;
     }
 
-    // User profile documents
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'troymarchant127@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\.\\-]+$');
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             (!('email' in data) || data.email == null || (data.email is string && data.email.size() <= 254)) &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 100)) &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500));
+    }
+
+    function isValidBinaryFile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.fileId is string && data.fileId.size() >= 1 && data.fileId.size() <= 200 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255 &&
+             data.fileSizeBytes is number && data.fileSizeBytes >= 0 &&
+             (!('crc32Hex' in data) || (data.crc32Hex is string && data.crc32Hex.size() <= 32)) &&
+             (!('sha256Hex' in data) || (data.sha256Hex is string && data.sha256Hex.size() <= 128)) &&
+             (!('entropy' in data) || data.entropy is number) &&
+             (!('ecmFamily' in data) || (data.ecmFamily is string && data.ecmFamily.size() <= 128)) &&
+             (!('xdfProfileName' in data) || (data.xdfProfileName is string && data.xdfProfileName.size() <= 160)) &&
+             (!('scalarsSummary' in data) || (data.scalarsSummary is string && data.scalarsSummary.size() <= 4000)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 4000)) &&
+             data.updatedAt is number;
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.bookmarkId is string && data.bookmarkId.size() >= 1 && data.bookmarkId.size() <= 128 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255 &&
+             data.offset is number && data.offset >= 0 &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 200 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 2000)) &&
+             data.timestamp is number;
+    }
+
+    function isValidXdfDef(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.defId is string && data.defId.size() >= 1 && data.defId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             (!('xmlContent' in data) || (data.xmlContent is string && data.xmlContent.size() <= 200000)) &&
+             data.updatedAt is number;
+    }
+
+    function isValidProMember(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.username is string && data.username.size() >= 3 && data.username.size() <= 30 &&
+             data.username.matches('^[a-zA-Z0-9_.\\-]+$') &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 100)) &&
+             data.productId == 'hexbin_pro_unlock' &&
+             data.orderId is string && data.orderId.size() >= 6 && data.orderId.size() <= 128 &&
+             data.purchaseTokenHash is string && data.purchaseTokenHash.size() == 64 &&
+             data.purchaseTokenHash.matches('^[a-fA-F0-9]{64}$') &&
+             data.proActive is bool && data.proActive == true &&
+             data.purchaseStateLabel in ['PURCHASED', 'PENDING'] &&
+             data.purchasedAtMs is number && data.purchasedAtMs > 0;
+    }
+
+    // User profile documents & user-scoped subcollections
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow get, list: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'photoUrl', 'updatedAt']) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+      allow update: if isOwner(userId) && isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoUrl', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
 
       // User binary file metadata & calibration summaries
       match /files/{fileId} {
-        allow read, write: if isOwner(userId);
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(fileId);
+        allow create, update: if isOwner(userId) && isValidId(fileId) && isValidBinaryFile(incoming(), userId);
       }
 
       // User bookmarks and memory sector marks
       match /bookmarks/{bookmarkId} {
-        allow read, write: if isOwner(userId);
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(bookmarkId);
+        allow create, update: if isOwner(userId) && isValidId(bookmarkId) && isValidBookmark(incoming(), userId);
       }
 
       // User custom XDF parameter definitions
       match /xdf_definitions/{defId} {
-        allow read, write: if isOwner(userId);
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(defId);
+        allow create, update: if isOwner(userId) && isValidId(defId) && isValidXdfDef(incoming(), userId);
       }
+    }
+
+    // Paying Pro Members database (per-user owner isolation + verified developer admin roster list)
+    match /pro_members/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'username', 'email', 'productId',
+                         'orderId', 'purchaseTokenHash', 'proActive',
+                         'purchaseStateLabel', 'purchasedAtMs', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'username', 'email', 'displayName', 'productId',
+                         'orderId', 'purchaseTokenHash', 'proActive',
+                         'purchaseStateLabel', 'purchasedAtMs', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidProMember(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       (isOwner(userId) || isAdmin()) &&
+                       isValidProMember(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'updatedAt'])) ||
+                         (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'email', 'productId', 'orderId', 'purchaseTokenHash', 'proActive', 'purchaseStateLabel', 'purchasedAtMs', 'updatedAt'])) ||
+                         isAdmin()
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
     }
   }
 }
