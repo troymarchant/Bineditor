@@ -1,0 +1,34 @@
+# HexBin Startup Profile (Zero-Dependency DEX Layout Optimization)
+# Prioritizes app launch, Google Sign-In, Cloud Firestore Sync, and Google Play Billing.
+
+# Core App Entry & Settings
+Lcom/example/MainActivity;
+HSPLcom/example/MainActivity;-><init>()V
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+Lcom/example/viewmodel/BinEditorViewModel;
+Lcom/example/viewmodel/BinEditorUiState;
+HSPLcom/example/viewmodel/BinEditorViewModel;-><init>()V
+HSPLcom/example/viewmodel/BinEditorViewModel;->attachSettingsContext(Landroid/content/Context;)V
+Lcom/example/model/SettingsRepository;
+Lcom/example/ui/theme/ThemeKt;
+
+# Google Sign-In & Cloud Firestore Sync
+Lcom/example/model/CloudSyncManager;
+HSPLcom/example/model/CloudSyncManager;-><init>(Landroid/content/Context;)V
+Lcom/example/model/ProMemberRecord;
+Lcom/example/model/CloudBinaryRecord;
+Lcom/example/model/CloudBookmarkRecord;
+Lcom/example/model/FirestoreOperationType;
+Landroidx/credentials/CredentialManager;
+Lcom/google/android/libraries/identity/googleid/GetSignInWithGoogleOption;
+Lcom/google/android/libraries/identity/googleid/GoogleIdTokenCredential;
+Lcom/google/firebase/auth/FirebaseAuth;
+Lcom/google/firebase/firestore/FirebaseFirestore;
+
+# Google Play Billing
+Lcom/example/model/PlayBillingManager;
+HSPLcom/example/model/PlayBillingManager;->initializeAndRefresh()V
+Lcom/example/model/PlayBillingUiState;
+Lcom/example/model/BillingConnectionStatus;
+Lcom/example/model/EvaluatedPurchases;
+Lcom/android/billingclient/api/BillingClient;
