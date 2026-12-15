@@ -131,4 +131,14 @@ class ProMemberDatabaseAndPrivacyTest {
     assertEquals("https://gen-lang-client-0528524260.web.app/privacy-policy.html", openedUrl)
     assertEquals("https://gen-lang-client-0528524260.web.app/privacy-policy.html", copiedUrl)
   }
+
+  @Test
+  fun `mainActivity launches and initializes compose UI cleanly`() {
+    androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+      scenario.onActivity { activity ->
+        assertNotNull(activity)
+      }
+      composeTestRule.waitForIdle()
+    }
+  }
 }

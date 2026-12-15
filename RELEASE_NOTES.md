@@ -1,8 +1,34 @@
 # HexBin Release Notes
 
-## Version 23.0 (Build 23) — December 14, 2026
+## Version 24.0 (Build 24) — December 14, 2026
 
 **Package:** `com.aistudio.bineditor.zqmvxr`
+
+### Highlights
+- **Release Code Obfuscation & R8 Optimization:**
+  - Enabled R8 full-mode code shrinking, class repackaging, obfuscation, and optimized resource shrinking for release builds while preserving Play Console stacktrace mapping (`mapping.txt`).
+  - Tightened keep rules for Firestore DTO reflection (`ProMemberRecord`, `CloudBinaryRecord`, `CloudBookmarkRecord`) without blocking R8 obfuscation of `BinEditorViewModel` and helper classes.
+- **DEX Bytecode & Startup Layout Optimization:**
+  - Configured zero-dependency startup DEX layout optimization (`startup-prof.txt`) prioritizing app launch, Google Sign-In, Cloud Firestore sync, and Google Play Billing in the primary `classes.dex`.
+  - Enabled selective release log stripping for verbose and debug `Log` calls while preserving warning and error diagnostics.
+- **Release Verification:**
+  - Verified R8 release minification, vital release lint analysis, and Robolectric/JVM unit tests for Version 24.0 (`versionCode 24`).
+
+---
+
+### Google Play Console "What's New" (Copy-Paste Ready, Under 500 Characters)
+
+```text
+Version 24.0 improves app startup speed, size, and release security:
+• Enabled R8 code optimization, resource shrinking, and obfuscation for smaller release installs.
+• Prioritized Google Sign-In, Cloud Sync, and Play Billing startup paths in the primary DEX layout.
+• Removed debug logging overhead from release builds while keeping stability diagnostics active.
+• Retains Pro Members license sync, Privacy Policy access, and full ECU/binary tools.
+```
+
+---
+
+## Version 23.0 (Build 23) — December 14, 2026
 
 ### Highlights
 - **Google Play Release Update (v23.0 / versionCode 23):** Updated build version metadata and aligned unit test verification for Google Play Console publishing.
@@ -15,19 +41,6 @@
   - Added configurable privacy policy URL support defaulting to `https://gen-lang-client-0528524260.web.app/privacy-policy.html`, backed by static HTML documentation in `docs/privacy-policy.html`.
 - **Security & Reliability:**
   - Hardened Firestore security rules to enforce user-scoped access control and verified purchase metadata validation.
-  - Verified release Kotlin compilation, release lint analysis, and automated Robolectric/JVM unit tests.
-
----
-
-### Google Play Console "What's New" (Copy-Paste Ready, Under 500 Characters)
-
-```text
-Version 23.0 brings enhanced Pro license support and transparency updates:
-• Sign in with Google to link and restore your verified HexBin Pro unlock across devices.
-• Register a custom Pro member username and manage or delete your cloud profile in Settings.
-• View our integrated Privacy Policy and hosted policy link directly from Settings, Cloud Sync, and Pro Upgrade.
-• Stability, security rule hardening, and build compatibility improvements.
-```
 
 ---
 
