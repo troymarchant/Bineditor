@@ -1,6 +1,6 @@
 # HexBin Release Notes
 
-## Version 28.0 (Build 28) — December 16, 2026
+## Version 29.0 (Build 29) — December 16, 2026
 
 **Package:** `com.aistudio.bineditor.zqmvxr`
 
@@ -17,7 +17,7 @@
 ### Google Play Console "What's New" (Copy-Paste Ready, Under 500 Characters)
 
 ```text
-Version 28.0 upgrades the Parameter Dependency Flowchart and map navigation:
+Version 29.0 upgrades the Parameter Dependency Flowchart and map navigation:
 • Added a Found Maps Sidebar listing all WinOLS Project, Potential Scan, and TunerPro XDF maps with search and source filters.
 • Open any discovered map directly from the sidebar or flowchart inspector into WinOLS Studio, TunerPro XDF Tables, 3D Surface, or Hex View tabs.
 • Fixed flowchart node overlap, edge clipping, and telemetry readout formatting on compact and tablet screens.

@@ -1,4 +1,4 @@
-# HexBin v28.0 — Android & Windows 10/11 ECU & Binary Workstation
+# HexBin v29.0 — Android & Windows 10/11 ECU & Binary Workstation
 
 HexBin is a cross-platform Kotlin & Jetpack Compose suite for inspecting, editing, diffing, checksum-repairing, and diagnosing `.bin` firmware dumps and ECU calibration files across **Android** (`:app`) and **Windows 10/11 x64 PC** (`:desktop`), backed by a shared pure-JVM engine (`:shared`).
 

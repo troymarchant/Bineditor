@@ -37,8 +37,8 @@ compose.desktop {
     nativeDistributions {
       targetFormats(TargetFormat.Msi, TargetFormat.Exe)
       packageName = "HexBin"
-      packageVersion = "21.0.0"
-      description = "HexBin v21.0 ECU Calibration, Read/Write ECM, Hex & ASCII Find-and-Replace, OBDX Pro VT & VCX Nano Diagnostics Workstation"
+      packageVersion = "29.0.0"
+      description = "HexBin v29.0 ECU Calibration, Dependency Flowchart & Found Maps Sidebar, Read/Write ECM, Hex & ASCII Find-and-Replace, OBDX Pro VT & VCX Nano Diagnostics Workstation"
       vendor = "HexBin Engineering"
       copyright = "Copyright (c) HexBin Engineering"
 
