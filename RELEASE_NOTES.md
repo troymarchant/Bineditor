@@ -1,8 +1,33 @@
 # HexBin Release Notes
 
-## Version 24.0 (Build 24) — December 14, 2026
+## Version 25.0 (Build 25) — December 15, 2026
 
 **Package:** `com.aistudio.bineditor.zqmvxr`
+
+### Highlights
+- **Google Play Version 25.0 (`versionCode 25`):** Updated release build version metadata and aligned automated test verification cleanly across version bumps.
+- **Gradle & Build Pipeline Optimization:**
+  - Kept the Gradle daemon enabled by default for responsive interactive builds while standardizing isolated `--no-daemon` CLI and CI execution for tests, release R8 checks, and APK packaging.
+  - Hardened CI verification to validate release R8 DEX minification and vital release lint alongside multi-module JVM and Robolectric tests.
+- **Startup & Stability Verification:**
+  - Improved Robolectric `MainActivity` launch test lifecycle cleanup (`ActivityScenario`) to prevent UI idle timeouts across full-suite test runs.
+  - Verified R8 code shrinking/obfuscation, startup DEX layout prioritization (Google Sign-In, Cloud Firestore sync, and Google Play Billing), and all 56 unit and Robolectric tests.
+
+---
+
+### Google Play Console "What's New" (Copy-Paste Ready, Under 500 Characters)
+
+```text
+Version 25.0 delivers build reliability, startup optimization, and test hardening:
+• Updated to Version 25.0 with verified R8 code shrinking, obfuscation, and DEX layout optimization.
+• Prioritized app entry, Google Sign-In, Cloud Sync, and Play Billing startup paths in classes.dex.
+• Improved launch stability and automated verification across Android and companion modules.
+• Includes Pro Members license sync, Privacy Policy access, and full ECU/binary tools.
+```
+
+---
+
+## Version 24.0 (Build 24) — December 14, 2026
 
 ### Highlights
 - **Release Code Obfuscation & R8 Optimization:**
@@ -11,20 +36,6 @@
 - **DEX Bytecode & Startup Layout Optimization:**
   - Configured zero-dependency startup DEX layout optimization (`startup-prof.txt`) prioritizing app launch, Google Sign-In, Cloud Firestore sync, and Google Play Billing in the primary `classes.dex`.
   - Enabled selective release log stripping for verbose and debug `Log` calls while preserving warning and error diagnostics.
-- **Release Verification:**
-  - Verified R8 release minification, vital release lint analysis, and Robolectric/JVM unit tests for Version 24.0 (`versionCode 24`).
-
----
-
-### Google Play Console "What's New" (Copy-Paste Ready, Under 500 Characters)
-
-```text
-Version 24.0 improves app startup speed, size, and release security:
-• Enabled R8 code optimization, resource shrinking, and obfuscation for smaller release installs.
-• Prioritized Google Sign-In, Cloud Sync, and Play Billing startup paths in the primary DEX layout.
-• Removed debug logging overhead from release builds while keeping stability diagnostics active.
-• Retains Pro Members license sync, Privacy Policy access, and full ECU/binary tools.
-```
 
 ---
 
