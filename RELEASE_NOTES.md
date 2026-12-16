@@ -1,5 +1,30 @@
 # HexBin Release Notes
 
+## Version 28.0 (Build 28) — December 16, 2026
+
+**Package:** `com.aistudio.bineditor.zqmvxr`
+
+### Highlights
+- **Dependency Flowchart Overhaul & Safe Topology Layout:**
+  - Rebuilt the interactive Parameter Dependency & Ripple Flowchart around `DependencyFlowchartEngine` so nodes and causal airflow/fuel/spark/torque edges bind dynamically to discovered binary maps instead of remaining static demo blocks.
+  - Fixed narrow-viewport box collisions and right-edge clipping with safe-inset coordinate normalization, proportional ellipsis bounds, and clean single-step telemetry formatting.
+- **Found Maps Sidebar & Open-In-Tab Workflow:**
+  - Added a responsive **Found Maps Sidebar** (docked side rail on tablets/wide screens and animated drawer on phones) listing all discovered **WinOLS Project**, **Auto-Scanned Potential**, and **TunerPro XDF** maps with instant search, source filter chips, and an inline **Scan** action.
+  - Added one-tap **Open into Tab** controls and an **Open Map Tabs Strip** across Android and Windows Desktop so any found map launches straight into **WinOLS Studio**, **TunerPro XDF (Tables)**, **3D Surface**, or **Hex View** at its exact binary offset.
+
+---
+
+### Google Play Console "What's New" (Copy-Paste Ready, Under 500 Characters)
+
+```text
+Version 28.0 upgrades the Parameter Dependency Flowchart and map navigation:
+• Added a Found Maps Sidebar listing all WinOLS Project, Potential Scan, and TunerPro XDF maps with search and source filters.
+• Open any discovered map directly from the sidebar or flowchart inspector into WinOLS Studio, TunerPro XDF Tables, 3D Surface, or Hex View tabs.
+• Fixed flowchart node overlap, edge clipping, and telemetry readout formatting on compact and tablet screens.
+```
+
+---
+
 ## Version 25.0 (Build 25) — December 15, 2026
 
 **Package:** `com.aistudio.bineditor.zqmvxr`
@@ -12,18 +37,6 @@
 - **Startup & Stability Verification:**
   - Improved Robolectric `MainActivity` launch test lifecycle cleanup (`ActivityScenario`) to prevent UI idle timeouts across full-suite test runs.
   - Verified R8 code shrinking/obfuscation, startup DEX layout prioritization (Google Sign-In, Cloud Firestore sync, and Google Play Billing), and all 56 unit and Robolectric tests.
-
----
-
-### Google Play Console "What's New" (Copy-Paste Ready, Under 500 Characters)
-
-```text
-Version 25.0 delivers build reliability, startup optimization, and test hardening:
-• Updated to Version 25.0 with verified R8 code shrinking, obfuscation, and DEX layout optimization.
-• Prioritized app entry, Google Sign-In, Cloud Sync, and Play Billing startup paths in classes.dex.
-• Improved launch stability and automated verification across Android and companion modules.
-• Includes Pro Members license sync, Privacy Policy access, and full ECU/binary tools.
-```
 
 ---
 

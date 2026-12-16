@@ -433,5 +433,45 @@ class SharedEnginesTest {
     assertEquals(EcmTargetProfile.GM_E38_E67_E92, EcmFlashProtocol.suggestEcmProfile(EcuFamily.GM_DELCO_LS1_E38, 2097152))
     assertEquals(EcmTargetProfile.BOSCH_ME7_MED17, EcmFlashProtocol.suggestEcmProfile(EcuFamily.BOSCH_EDC16, 1048576))
   }
+
+  @Test
+  fun `DependencyFlowchartEngine merges discovered maps into safe topology and traces ripple impacts`() {
+    val projectMaps = listOf(
+      WinOlsMapEntry(
+        id = "prj_boost",
+        name = "Boost WGDC Duty",
+        folder = "Boost Control",
+        address = 0x0520,
+        rows = 8,
+        cols = 8,
+        units = "kPa",
+      )
+    )
+    val potentialMaps = listOf(
+      WinOlsMapEntry(
+        id = "pot_spark",
+        name = "Knock Timing Map",
+        folder = "Potential Maps",
+        address = 0x0640,
+        rows = 12,
+        cols = 8,
+        isPotentialMap = true,
+        confidencePercent = 88,
+      )
+    )
+    val xdfProfile = TunerProXdfEngine.builtInProfiles.first()
+    val found = DependencyFlowchartEngine.buildFoundMaps(projectMaps, potentialMaps, xdfProfile)
+    assertTrue("Found maps must include WinOLS project map", found.any { it.id == "winols_prj_boost" && it.source == FoundMapSource.PROJECT })
+    assertTrue("Found maps must include WinOLS potential map", found.any { it.id == "winols_pot_spark" && it.source == FoundMapSource.POTENTIAL })
+    assertTrue("Found maps must include XDF tables", found.any { it.source == FoundMapSource.XDF })
+
+    val topology = DependencyFlowchartEngine.buildGraphTopology(found, focusedMapId = "winols_pot_spark")
+    assertTrue("Topology should include focused potential map node", topology.nodes.any { it.foundMap?.id == "winols_pot_spark" })
+    assertTrue("All node normalized coordinates must stay inside [0f, 1f]", topology.nodes.all { it.normX in 0f..1f && it.normY in 0f..1f })
+
+    val impacts = DependencyFlowchartEngine.computeRippleImpacts("rpm_load", topology.edges)
+    assertEquals(1.0, impacts["rpm_load"] ?: 0.0, 0.001)
+    assertTrue("Downstream nodes should receive propagated ripple weight", (impacts["torque_lim"] ?: 0.0) > 0.0)
+  }
 }
 

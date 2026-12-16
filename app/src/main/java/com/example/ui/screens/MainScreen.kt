@@ -173,6 +173,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.BatchInputFile
+import com.example.model.FlowchartFoundMap
+import com.example.model.FlowchartTabTarget
 import com.example.model.PlayBillingManager
 import com.example.model.PrivacyPolicyCatalog
 import com.example.ui.components.BatchMacroDialog
@@ -217,6 +219,7 @@ fun MainScreen(
   var activeView by remember { mutableStateOf(ExtendedMainView.SIDE_BY_SIDE) }
   var previousNonSettingsView by remember { mutableStateOf(ExtendedMainView.SIDE_BY_SIDE) }
   var preferred3DMode by remember { mutableStateOf<Map3DMode?>(null) }
+  var openedFlowchartTabs by remember { mutableStateOf<List<FlowchartFoundMap>>(emptyList()) }
 
   fun navigateToView(target: ExtendedMainView) {
     if (activeView != ExtendedMainView.SETTINGS) {
@@ -1305,6 +1308,60 @@ fun MainScreen(
                 viewModel.updateByte(off, newByte)
                 viewModel.showMessage(desc)
               },
+              projectMaps = uiState.winOlsProjectMaps,
+              potentialMaps = uiState.winOlsPotentialMaps,
+              xdfProfile = uiState.activeXdfProfile,
+              isScanningPotentialMaps = uiState.isScanningPotentialMaps,
+              onScanPotentialMaps = { viewModel.scanWinOlsPotentialMaps() },
+              openedMapTabs = openedFlowchartTabs,
+              onCloseOpenedMapTab = { closedId ->
+                openedFlowchartTabs = openedFlowchartTabs.filterNot { it.id == closedId }
+              },
+              onOpenFoundMapInTab = { foundMap, targetTab ->
+                openedFlowchartTabs = (openedFlowchartTabs.filterNot { it.id == foundMap.id } + foundMap).takeLast(8)
+                val allWinOls = uiState.winOlsProjectMaps + uiState.winOlsPotentialMaps
+                val matchedWinOls = foundMap.winOlsMapId?.let { id -> allWinOls.find { it.id == id } }
+                when (targetTab) {
+                  FlowchartTabTarget.WINOLS -> {
+                    if (matchedWinOls != null) {
+                      viewModel.selectWinOlsMap(matchedWinOls.id)
+                    } else {
+                      viewModel.selectOffset(foundMap.address)
+                    }
+                    navigateToView(ExtendedMainView.WINOLS_STUDIO)
+                  }
+                  FlowchartTabTarget.XDF -> {
+                    if (foundMap.xdfTableId != null) {
+                      viewModel.selectXdfTable(foundMap.xdfTableId)
+                    } else if (matchedWinOls != null) {
+                      viewModel.syncActiveWinOlsMapToXdfProfile(matchedWinOls)
+                    } else {
+                      viewModel.selectOffset(foundMap.address)
+                    }
+                    navigateToView(ExtendedMainView.TUNERPRO_XDF)
+                  }
+                  FlowchartTabTarget.TABLE_2D -> {
+                    viewModel.selectOffset(foundMap.address)
+                    navigateToView(ExtendedMainView.TABLES_HISTOGRAMS)
+                  }
+                  FlowchartTabTarget.SURFACE_3D -> {
+                    if (foundMap.xdfTableId != null) {
+                      viewModel.selectXdfTable(foundMap.xdfTableId)
+                    } else if (matchedWinOls != null) {
+                      viewModel.syncActiveWinOlsMapToXdfProfile(matchedWinOls)
+                    } else {
+                      viewModel.selectOffset(foundMap.address)
+                    }
+                    preferred3DMode = Map3DMode.TABLE_SURFACE
+                    navigateToView(ExtendedMainView.MAP_3D)
+                  }
+                  FlowchartTabTarget.HEX -> {
+                    viewModel.selectByteRange(foundMap.address, (foundMap.rows * foundMap.cols).coerceAtLeast(1))
+                    navigateToView(ExtendedMainView.SIDE_BY_SIDE)
+                  }
+                }
+                viewModel.showMessage("Opened '${foundMap.title}' in ${targetTab.label}")
+              },
               modifier = Modifier.fillMaxSize()
             )
           }
@@ -1904,6 +1961,7 @@ fun MainScreen(
                 navigateToView(ExtendedMainView.MAP_3D)
               },
               onExportTableCsv = { fileName, csv -> launchCalibrationCsvExport(fileName, csv) },
+              selectedTableId = uiState.selectedXdfTableId,
               modifier = Modifier.fillMaxSize()
             )
           }

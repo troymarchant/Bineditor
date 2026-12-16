@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,6 +55,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -126,12 +128,19 @@ fun TunerProXdfView(
   onApplyCustomXdfInterpolation: ((XdfTable, TableSelectionRange, InterpolationMode, InterpolationCorners?, Boolean) -> Unit)? = null,
   onOpen3DSurface: (XdfTable) -> Unit = {},
   onExportTableCsv: (suggestedFileName: String, csvContent: String) -> Unit = { _, _ -> },
+  selectedTableId: String? = null,
   modifier: Modifier = Modifier,
 ) {
-  var selectedTab by remember { mutableIntStateOf(0) } // 0: Scalars, 1: Bit Switches / Flags, 2: Tables, 3: Import / Export XDF
+  var selectedTab by remember { mutableIntStateOf(if (selectedTableId != null) 2 else 0) } // 0: Scalars, 1: Bit Switches / Flags, 2: Tables
   var searchQuery by remember { mutableStateOf("") }
   var showImportBox by remember { mutableStateOf(false) }
   var rawXdfInput by remember { mutableStateOf("") }
+
+  LaunchedEffect(selectedTableId) {
+    if (selectedTableId != null) {
+      selectedTab = 2
+    }
+  }
 
   val profile = activeProfile ?: TunerProXdfEngine.builtInProfiles.first()
 
@@ -368,7 +377,18 @@ fun TunerProXdfView(
           }
         }
 
+        val tablesListState = rememberLazyListState()
+        LaunchedEffect(selectedTableId, filteredTables) {
+          if (selectedTableId != null) {
+            val idx = filteredTables.indexOfFirst { it.id == selectedTableId }
+            if (idx >= 0) {
+              tablesListState.animateScrollToItem(idx)
+            }
+          }
+        }
+
         LazyColumn(
+          state = tablesListState,
           modifier = Modifier.fillMaxSize(),
           verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
