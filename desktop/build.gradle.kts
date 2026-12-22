@@ -7,12 +7,12 @@ plugins {
 }
 
 java {
-  sourceCompatibility = JavaVersion.VERSION_11
-  targetCompatibility = JavaVersion.VERSION_11
+  sourceCompatibility = JavaVersion.VERSION_21
+  targetCompatibility = JavaVersion.VERSION_21
 }
 
 kotlin {
-  jvmToolchain(11)
+  jvmToolchain(21)
 }
 
 dependencies {
@@ -38,7 +38,7 @@ compose.desktop {
       targetFormats(TargetFormat.Msi, TargetFormat.Exe)
       packageName = "HexBin"
       packageVersion = "30.0.0"
-      description = "HexBin v30.0 ECU Calibration, Indexed Maps & Tables Floating Windows, Read/Write ECM, Hex & ASCII Find-and-Replace, OBDX Pro VT & VCX Nano Diagnostics Workstation"
+      description = "HexBin v30.0 ECU Calibration, Indexed Maps and Tables, Read/Write ECM, and OBDX Diagnostics Workstation"
       vendor = "HexBin Engineering"
       copyright = "Copyright (c) HexBin Engineering"
 
@@ -51,22 +51,22 @@ compose.desktop {
         perUserInstall = false
         upgradeUuid = "c7d41b39-9e6a-4f1e-9d21-88a6b0148001"
         fileAssociation(
-          mimeType = "application/octet-stream",
+          mimeType = "application/x-hexbin-bin",
           extension = "bin",
           description = "ECU Calibration Binary"
         )
         fileAssociation(
-          mimeType = "application/xml",
+          mimeType = "application/x-tunerpro-xdf",
           extension = "xdf",
           description = "TunerPro Parameter Definition"
         )
         fileAssociation(
-          mimeType = "application/octet-stream",
+          mimeType = "application/x-winols-kp",
           extension = "kp",
           description = "WinOLS Calibration MapPack"
         )
         fileAssociation(
-          mimeType = "application/octet-stream",
+          mimeType = "application/x-ecu-ori",
           extension = "ori",
           description = "Original Factory ECU Dump"
         )

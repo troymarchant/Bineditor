@@ -49,21 +49,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21 & JDK 11 Toolchain
+      - name: Set up JDK 11 Toolchain & JDK 21 (active)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: |
-            21
             11
+            21
+
+      - name: Verify active JDK 21 & jpackage
+        shell: pwsh
+        run: |
+          java -version
+          jpackage --version
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
 
-      - name: Build Windows 10/11 Native MSI and EXE Installers
-        run: gradle :desktop:packageMsi :desktop:packageExe --no-daemon
+      - name: Build Windows 10/11 Native MSI Installer
+        run: gradle :desktop:packageMsi --no-daemon --no-configuration-cache --stacktrace
+
+      - name: Build Windows 10/11 Native EXE Installer
+        run: gradle :desktop:packageExe --no-daemon --no-configuration-cache --stacktrace
 
       - name: Upload Windows MSI Installer
         uses: actions/upload-artifact@v4
