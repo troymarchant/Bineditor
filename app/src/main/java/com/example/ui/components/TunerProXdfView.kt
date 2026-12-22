@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +30,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Tune
@@ -55,7 +55,6 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -128,19 +127,13 @@ fun TunerProXdfView(
   onApplyCustomXdfInterpolation: ((XdfTable, TableSelectionRange, InterpolationMode, InterpolationCorners?, Boolean) -> Unit)? = null,
   onOpen3DSurface: (XdfTable) -> Unit = {},
   onExportTableCsv: (suggestedFileName: String, csvContent: String) -> Unit = { _, _ -> },
-  selectedTableId: String? = null,
+  onOpenTableWindow: ((XdfTable) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
-  var selectedTab by remember { mutableIntStateOf(if (selectedTableId != null) 2 else 0) } // 0: Scalars, 1: Bit Switches / Flags, 2: Tables
+  var selectedTab by remember { mutableIntStateOf(0) } // 0: Scalars, 1: Bit Switches / Flags, 2: Tables, 3: Import / Export XDF
   var searchQuery by remember { mutableStateOf("") }
   var showImportBox by remember { mutableStateOf(false) }
   var rawXdfInput by remember { mutableStateOf("") }
-
-  LaunchedEffect(selectedTableId) {
-    if (selectedTableId != null) {
-      selectedTab = 2
-    }
-  }
 
   val profile = activeProfile ?: TunerProXdfEngine.builtInProfiles.first()
 
@@ -377,18 +370,7 @@ fun TunerProXdfView(
           }
         }
 
-        val tablesListState = rememberLazyListState()
-        LaunchedEffect(selectedTableId, filteredTables) {
-          if (selectedTableId != null) {
-            val idx = filteredTables.indexOfFirst { it.id == selectedTableId }
-            if (idx >= 0) {
-              tablesListState.animateScrollToItem(idx)
-            }
-          }
-        }
-
         LazyColumn(
-          state = tablesListState,
           modifier = Modifier.fillMaxSize(),
           verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -410,6 +392,7 @@ fun TunerProXdfView(
                 { sel, mode, corners, weight -> onApplyCustomXdfInterpolation(table, sel, mode, corners, weight) }
               } else null,
               onOpenFull3D = { onOpen3DSurface(table) },
+              onOpenInWindow = onOpenTableWindow?.let { cb -> { cb(table) } },
               onExportCsv = {
                 val rLabels = List(table.rows) { r -> table.yAxis?.values?.getOrNull(r)?.roundToInt()?.toString() ?: "R$r" }
                 val cLabels = List(table.cols) { c -> table.xAxis?.values?.getOrNull(c)?.roundToInt()?.toString() ?: "C$c" }
@@ -668,7 +651,7 @@ private fun FlagEditorCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TableEditorCard(
+internal fun TableEditorCard(
   table: XdfTable,
   baseOffset: Int,
   data: ByteArray,
@@ -685,6 +668,7 @@ private fun TableEditorCard(
   onOpenFull3D: () -> Unit,
   onExportCsv: () -> Unit,
   onJump: () -> Unit,
+  onOpenInWindow: (() -> Unit)? = null,
 ) {
   val prec = decimalPrecision.coerceIn(0, 3)
   val rows = table.rows.coerceAtLeast(1)
@@ -771,13 +755,25 @@ private fun TableEditorCard(
           )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+          if (onOpenInWindow != null) {
+            IconButton(
+              onClick = onOpenInWindow,
+              modifier = Modifier.testTag("xdf_table_open_window_${table.id}")
+            ) {
+              Icon(
+                imageVector = Icons.Default.OpenInNew,
+                contentDescription = "Open ${table.title} in window",
+                tint = CyberCyan,
+              )
+            }
+          }
           FilterChip(
             selected = isGraphVisible,
             onClick = { isGraphVisible = !isGraphVisible },
             label = { Text(if (isGraphVisible) "2D ON" else "2D", fontSize = 10.sp) },
             leadingIcon = { Icon(Icons.Default.ShowChart, contentDescription = null, tint = CyberCyan, modifier = Modifier.height(14.dp)) },
-            modifier = Modifier.height(30.dp)
+            modifier = Modifier.heightIn(min = 48.dp)
           )
           FilterChip(
             selected = is3DSurfaceVisible,
@@ -785,7 +781,7 @@ private fun TableEditorCard(
             label = { Text(if (is3DSurfaceVisible) "3D ON" else "3D Map", fontSize = 10.sp) },
             leadingIcon = { Icon(Icons.Default.ViewInAr, contentDescription = null, tint = NeonAmber, modifier = Modifier.height(14.dp)) },
             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = NeonAmber.copy(alpha = 0.25f)),
-            modifier = Modifier.height(30.dp).testTag("xdf_table_3d_toggle_${table.id}")
+            modifier = Modifier.heightIn(min = 48.dp).testTag("xdf_table_3d_toggle_${table.id}")
           )
         }
       }

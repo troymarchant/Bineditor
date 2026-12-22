@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
@@ -114,6 +115,7 @@ fun WinOlsStudioView(
   onExportMapPack: () -> Unit,
   onOpenChecksumSuite: () -> Unit,
   onOpenMapIn3D: (WinOlsMapEntry) -> Unit,
+  onOpenMapWindow: ((WinOlsMapEntry) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   var mapSearchQuery by remember { mutableStateOf("") }
@@ -206,10 +208,21 @@ fun WinOlsStudioView(
       }
 
       if (activeMap != null) {
+        if (onOpenMapWindow != null) {
+          FilledTonalButton(
+            onClick = { onOpenMapWindow(activeMap) },
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = CyberCyan.copy(alpha = 0.22f)),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("winols_open_map_window_button")
+          ) {
+            Icon(Icons.Default.OpenInNew, contentDescription = "Open active map in window", tint = CyberCyan)
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Open Window", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = CyberCyan)
+          }
+        }
         Button(
           onClick = { onOpenMapIn3D(activeMap) },
           colors = ButtonDefaults.buttonColors(containerColor = NeonPurple, contentColor = Color.White),
-          modifier = Modifier.heightIn(min = 40.dp).testTag("winols_open_map_3d_button")
+          modifier = Modifier.heightIn(min = 48.dp).testTag("winols_open_map_3d_button")
         ) {
           Icon(Icons.Default.ViewInAr, contentDescription = "Open Active Map in 3D")
           Spacer(modifier = Modifier.width(4.dp))

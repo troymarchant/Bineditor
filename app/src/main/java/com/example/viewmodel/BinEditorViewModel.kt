@@ -1905,6 +1905,66 @@ class BinEditorViewModel : ViewModel() {
     showMessage("${mode.label}$weightNote applied to ${table.title} (${selection.cellCount} cells)")
   }
 
+  fun updateProfileTableCell(profile: XdfProfile, table: XdfTable, row: Int, col: Int, newHumanValue: Double) {
+    val current = _uiState.value.document.data
+    if (current.isEmpty()) return
+    pushUndo(current)
+    val updatedData = TunerProXdfEngine.updateTableCellInBinary(current, profile, table, row, col, newHumanValue)
+    applyNewData(updatedData, isModified = true)
+    showMessage("Updated ${table.title} cell [$row, $col] to %.2f".format(newHumanValue))
+  }
+
+  fun applyProfileTableOperation(
+    profile: XdfProfile,
+    table: XdfTable,
+    selection: TableSelectionRange,
+    mode: InterpolationMode,
+    operand: Double = 0.0,
+  ) {
+    val current = _uiState.value.document.data
+    if (current.isEmpty()) return
+    pushUndo(current)
+    val updated = TableMathEngine.applyXdfTableOperation(
+      data = current,
+      profile = profile,
+      table = table,
+      selection = selection,
+      mode = mode,
+      operand = operand,
+    )
+    val absTableOffset = table.address + profile.baseOffset
+    recordMacroStep(MacroStep.TableOperation(absTableOffset, table.rows, table.cols, selection, mode, operand))
+    recordSnapshotAuto("Window ${table.title.take(24)} (${mode.label})")
+    applyNewData(updated, isModified = true)
+    showMessage("${mode.label} applied to ${table.title} (${selection.cellCount} cells)")
+  }
+
+  fun applyProfileTableCustomInterpolation(
+    profile: XdfProfile,
+    table: XdfTable,
+    selection: TableSelectionRange,
+    mode: InterpolationMode,
+    customCorners: InterpolationCorners?,
+    useAxisWeighting: Boolean,
+  ) {
+    val current = _uiState.value.document.data
+    if (current.isEmpty()) return
+    pushUndo(current)
+    val updated = TableMathEngine.applyInterpolatedValuesToXdf(
+      data = current,
+      profile = profile,
+      table = table,
+      selection = selection,
+      mode = mode,
+      customCorners = customCorners,
+      useAxisWeighting = useAxisWeighting,
+    )
+    applyNewData(updated, isModified = true)
+    setTableSelection(selection)
+    val weightNote = if (useAxisWeighting) " (axis-weighted)" else ""
+    showMessage("${mode.label}$weightNote applied to ${table.title} (${selection.cellCount} cells)")
+  }
+
   fun snapshotBaselineHashes() {
     val stats = _uiState.value.stats ?: return
     val currentData = _uiState.value.document.data.clone()

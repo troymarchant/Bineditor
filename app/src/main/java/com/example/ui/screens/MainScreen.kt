@@ -165,6 +165,7 @@ import com.example.viewmodel.SearchMode
 import android.app.Activity
 import android.content.ContextWrapper
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -173,12 +174,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.BatchInputFile
-import com.example.model.FlowchartFoundMap
-import com.example.model.FlowchartTabTarget
+import com.example.model.IndexedMapTableEntry
+import com.example.model.MapTableIndexEngine
+import com.example.model.MapTableSourceKind
 import com.example.model.PlayBillingManager
 import com.example.model.PrivacyPolicyCatalog
 import com.example.ui.components.BatchMacroDialog
 import com.example.ui.components.DependencyFlowchartView
+import com.example.ui.components.MapTableWindowDialog
+import com.example.ui.components.MapsAndTablesIndexView
 import com.example.ui.components.ObdDiagnosticsView
 import com.example.ui.components.OverviewDashboardView
 import com.example.ui.components.PrivacyPolicyDialog
@@ -191,6 +195,7 @@ import kotlinx.coroutines.withContext
 
 enum class ExtendedMainView {
   OVERVIEW_DASHBOARD,
+  MAPS_INDEX,
   SIDE_BY_SIDE,
   WINOLS_STUDIO,
   OBD_DIAGNOSTICS,
@@ -219,7 +224,42 @@ fun MainScreen(
   var activeView by remember { mutableStateOf(ExtendedMainView.SIDE_BY_SIDE) }
   var previousNonSettingsView by remember { mutableStateOf(ExtendedMainView.SIDE_BY_SIDE) }
   var preferred3DMode by remember { mutableStateOf<Map3DMode?>(null) }
-  var openedFlowchartTabs by remember { mutableStateOf<List<FlowchartFoundMap>>(emptyList()) }
+
+  val indexedMapsAndTables = remember(
+    uiState.document.data,
+    uiState.activeXdfProfile,
+    uiState.availableXdfProfiles,
+    uiState.winOlsProjectMaps,
+    uiState.winOlsPotentialMaps,
+  ) {
+    MapTableIndexEngine.buildIndex(
+      data = uiState.document.data,
+      activeXdfProfile = uiState.activeXdfProfile,
+      availableXdfProfiles = uiState.availableXdfProfiles,
+      projectMaps = uiState.winOlsProjectMaps,
+      potentialMaps = uiState.winOlsPotentialMaps,
+    )
+  }
+  var openMapTableWindows by remember { mutableStateOf<List<IndexedMapTableEntry>>(emptyList()) }
+  var activeWindowEntryId by remember { mutableStateOf<String?>(null) }
+  var showMapTableWindow by remember { mutableStateOf(false) }
+
+  fun openEntryInWindow(entry: IndexedMapTableEntry) {
+    openMapTableWindows = (openMapTableWindows.filterNot { it.id == entry.id } + entry).takeLast(10)
+    activeWindowEntryId = entry.id
+    showMapTableWindow = true
+  }
+
+  fun closeMapWindowTab(entryId: String) {
+    val remaining = openMapTableWindows.filterNot { it.id == entryId }
+    openMapTableWindows = remaining
+    if (activeWindowEntryId == entryId) {
+      activeWindowEntryId = remaining.lastOrNull()?.id
+      if (activeWindowEntryId == null) {
+        showMapTableWindow = false
+      }
+    }
+  }
 
   fun navigateToView(target: ExtendedMainView) {
     if (activeView != ExtendedMainView.SETTINGS) {
@@ -866,6 +906,18 @@ fun MainScreen(
             Text("New .BIN", fontSize = 11.sp)
           }
 
+          // Indexed Maps & Tables (Open in Window on Top)
+          FilledTonalButton(
+            onClick = { navigateToView(ExtendedMainView.MAPS_INDEX) },
+            colors = ButtonDefaults.filledTonalButtonColors(
+              containerColor = if (activeView == ExtendedMainView.MAPS_INDEX) CyberCyan else CyberCyan.copy(alpha = 0.22f)
+            ),
+            modifier = Modifier.height(30.dp).testTag("toolbar_maps_tables_index")
+          ) {
+            Icon(Icons.Default.FormatListNumbered, contentDescription = null, tint = if (activeView == ExtendedMainView.MAPS_INDEX) Color.Black else CyberCyan, modifier = Modifier.height(14.dp).padding(end = 4.dp))
+            Text("Maps & Tables (${indexedMapsAndTables.size})", fontSize = 11.sp, color = if (activeView == ExtendedMainView.MAPS_INDEX) Color.Black else CyberCyan, fontWeight = FontWeight.Bold)
+          }
+
           // WinOLS ECU Calibration Suite
           FilledTonalButton(
             onClick = { navigateToView(ExtendedMainView.WINOLS_STUDIO) },
@@ -1163,6 +1215,13 @@ fun MainScreen(
             modifier = Modifier.testTag("tab_overview_dashboard")
           )
           FilterChip(
+            selected = activeView == ExtendedMainView.MAPS_INDEX,
+            onClick = { navigateToView(ExtendedMainView.MAPS_INDEX) },
+            label = { Text("Maps & Tables (${indexedMapsAndTables.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+            leadingIcon = { Icon(Icons.Default.FormatListNumbered, contentDescription = null, tint = CyberCyan, modifier = Modifier.height(14.dp)) },
+            modifier = Modifier.testTag("tab_maps_tables_index")
+          )
+          FilterChip(
             selected = activeView == ExtendedMainView.WINOLS_STUDIO,
             onClick = { navigateToView(ExtendedMainView.WINOLS_STUDIO) },
             label = { Text("WinOLS Studio (2D Curve & Maps)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
@@ -1297,6 +1356,20 @@ fun MainScreen(
             )
           }
 
+          ExtendedMainView.MAPS_INDEX -> {
+            MapsAndTablesIndexView(
+              fileName = uiState.document.fileName,
+              entries = indexedMapsAndTables,
+              openWindows = openMapTableWindows,
+              activeWindowId = if (showMapTableWindow) activeWindowEntryId else null,
+              isScanningPotentialMaps = uiState.isScanningPotentialMaps,
+              onScanPotentialMaps = { viewModel.scanWinOlsPotentialMaps() },
+              onOpenInWindow = { entry -> openEntryInWindow(entry) },
+              onCloseOpenWindow = { id -> closeMapWindowTab(id) },
+              modifier = Modifier.fillMaxSize()
+            )
+          }
+
           ExtendedMainView.DEPENDENCY_GRAPH -> {
             DependencyFlowchartView(
               data = uiState.document.data,
@@ -1307,60 +1380,6 @@ fun MainScreen(
               onApplyDelta = { off, newByte, desc ->
                 viewModel.updateByte(off, newByte)
                 viewModel.showMessage(desc)
-              },
-              projectMaps = uiState.winOlsProjectMaps,
-              potentialMaps = uiState.winOlsPotentialMaps,
-              xdfProfile = uiState.activeXdfProfile,
-              isScanningPotentialMaps = uiState.isScanningPotentialMaps,
-              onScanPotentialMaps = { viewModel.scanWinOlsPotentialMaps() },
-              openedMapTabs = openedFlowchartTabs,
-              onCloseOpenedMapTab = { closedId ->
-                openedFlowchartTabs = openedFlowchartTabs.filterNot { it.id == closedId }
-              },
-              onOpenFoundMapInTab = { foundMap, targetTab ->
-                openedFlowchartTabs = (openedFlowchartTabs.filterNot { it.id == foundMap.id } + foundMap).takeLast(8)
-                val allWinOls = uiState.winOlsProjectMaps + uiState.winOlsPotentialMaps
-                val matchedWinOls = foundMap.winOlsMapId?.let { id -> allWinOls.find { it.id == id } }
-                when (targetTab) {
-                  FlowchartTabTarget.WINOLS -> {
-                    if (matchedWinOls != null) {
-                      viewModel.selectWinOlsMap(matchedWinOls.id)
-                    } else {
-                      viewModel.selectOffset(foundMap.address)
-                    }
-                    navigateToView(ExtendedMainView.WINOLS_STUDIO)
-                  }
-                  FlowchartTabTarget.XDF -> {
-                    if (foundMap.xdfTableId != null) {
-                      viewModel.selectXdfTable(foundMap.xdfTableId)
-                    } else if (matchedWinOls != null) {
-                      viewModel.syncActiveWinOlsMapToXdfProfile(matchedWinOls)
-                    } else {
-                      viewModel.selectOffset(foundMap.address)
-                    }
-                    navigateToView(ExtendedMainView.TUNERPRO_XDF)
-                  }
-                  FlowchartTabTarget.TABLE_2D -> {
-                    viewModel.selectOffset(foundMap.address)
-                    navigateToView(ExtendedMainView.TABLES_HISTOGRAMS)
-                  }
-                  FlowchartTabTarget.SURFACE_3D -> {
-                    if (foundMap.xdfTableId != null) {
-                      viewModel.selectXdfTable(foundMap.xdfTableId)
-                    } else if (matchedWinOls != null) {
-                      viewModel.syncActiveWinOlsMapToXdfProfile(matchedWinOls)
-                    } else {
-                      viewModel.selectOffset(foundMap.address)
-                    }
-                    preferred3DMode = Map3DMode.TABLE_SURFACE
-                    navigateToView(ExtendedMainView.MAP_3D)
-                  }
-                  FlowchartTabTarget.HEX -> {
-                    viewModel.selectByteRange(foundMap.address, (foundMap.rows * foundMap.cols).coerceAtLeast(1))
-                    navigateToView(ExtendedMainView.SIDE_BY_SIDE)
-                  }
-                }
-                viewModel.showMessage("Opened '${foundMap.title}' in ${targetTab.label}")
               },
               modifier = Modifier.fillMaxSize()
             )
@@ -1694,6 +1713,30 @@ fun MainScreen(
                 preferred3DMode = Map3DMode.TABLE_SURFACE
                 navigateToView(ExtendedMainView.MAP_3D)
               },
+              onOpenMapWindow = { map ->
+                val matched = indexedMapsAndTables.firstOrNull { it.winOlsMapId == map.id }
+                  ?: IndexedMapTableEntry(
+                    index = indexedMapsAndTables.size + 1,
+                    id = "winols_win_${map.id}",
+                    title = map.name,
+                    category = map.folder.ifBlank { "WinOLS Maps" },
+                    sourceKind = if (map.isPotentialMap) MapTableSourceKind.WINOLS_POTENTIAL else MapTableSourceKind.WINOLS_PROJECT,
+                    address = map.address,
+                    rows = map.rows.coerceAtLeast(1),
+                    cols = map.cols.coerceAtLeast(1),
+                    cellSizeBytes = map.wordFormat.byteSize.coerceIn(1, 2),
+                    byteLength = map.totalByteLength.coerceAtLeast(1),
+                    wordFormatLabel = map.wordFormat.shortLabel,
+                    units = map.units,
+                    livePreview = "${map.rows}×${map.cols}",
+                    confidencePercent = map.confidencePercent,
+                    isModified = map.isModifiedFromBaseline,
+                    description = map.description,
+                    winOlsMapId = map.id,
+                    xdfTableSpec = map.toXdfTable(),
+                  )
+                openEntryInWindow(matched)
+              },
               modifier = Modifier.fillMaxSize()
             )
           }
@@ -1961,7 +2004,31 @@ fun MainScreen(
                 navigateToView(ExtendedMainView.MAP_3D)
               },
               onExportTableCsv = { fileName, csv -> launchCalibrationCsvExport(fileName, csv) },
-              selectedTableId = uiState.selectedXdfTableId,
+              onOpenTableWindow = { table ->
+                val prof = uiState.activeXdfProfile
+                val matched = indexedMapsAndTables.firstOrNull {
+                  it.xdfTableId == table.id && (prof == null || it.xdfProfileId == prof.id)
+                } ?: IndexedMapTableEntry(
+                  index = indexedMapsAndTables.size + 1,
+                  id = "xdf_win_${prof?.id ?: "active"}_${table.id}",
+                  title = table.title,
+                  category = table.category.ifBlank { "XDF Tables" },
+                  sourceKind = MapTableSourceKind.XDF_TABLE,
+                  address = (table.address + (prof?.baseOffset ?: 0)).coerceAtLeast(0),
+                  rows = table.rows.coerceAtLeast(1),
+                  cols = table.cols.coerceAtLeast(1),
+                  cellSizeBytes = table.cellSizeBytes.coerceIn(1, 2),
+                  byteLength = (table.rows * table.cols * table.cellSizeBytes).coerceAtLeast(1),
+                  wordFormatLabel = "${table.cellSizeBytes * 8}b",
+                  units = table.units,
+                  livePreview = "${table.rows}×${table.cols}",
+                  description = table.description,
+                  xdfProfileId = prof?.id,
+                  xdfTableId = table.id,
+                  xdfTableSpec = table,
+                )
+                openEntryInWindow(matched)
+              },
               modifier = Modifier.fillMaxSize()
             )
           }
@@ -2452,7 +2519,14 @@ fun MainScreen(
       onRemoveBookmark = { off -> viewModel.removeBookmark(off) },
       onIndexAllParameters = { viewModel.indexAllSupportedParameters() },
       onJumpToIndexedParameter = { param ->
+        val matchingWindow = indexedMapsAndTables.firstOrNull { entry ->
+          (param.winOlsMapId != null && entry.winOlsMapId == param.winOlsMapId) ||
+            (param.xdfTableId != null && entry.xdfTableId == param.xdfTableId && entry.xdfProfileId == param.xdfProfileId)
+        }
         when {
+          matchingWindow != null -> {
+            openEntryInWindow(matchingWindow)
+          }
           param.winOlsMapId != null -> {
             viewModel.selectWinOlsMap(param.winOlsMapId)
             navigateToView(ExtendedMainView.WINOLS_STUDIO)
@@ -2472,6 +2546,59 @@ fun MainScreen(
       },
       onOpenFindReplace = { showSearchDialog = true },
       onDismiss = { showSearchAndIndexHubDialog = false }
+    )
+  }
+
+  val activeWindowEntry = activeWindowEntryId?.let { id ->
+    indexedMapsAndTables.firstOrNull { it.id == id } ?: openMapTableWindows.firstOrNull { it.id == id }
+  }
+  if (showMapTableWindow && activeWindowEntry != null) {
+    MapTableWindowDialog(
+      activeEntry = activeWindowEntry,
+      openWindows = openMapTableWindows,
+      allIndexedEntries = indexedMapsAndTables,
+      data = uiState.document.data,
+      baselineData = uiState.originalBaselineData,
+      activeXdfProfile = uiState.activeXdfProfile,
+      availableXdfProfiles = uiState.availableXdfProfiles,
+      decimalPrecision = uiState.settings.xdfDecimalPrecision,
+      selection = uiState.tableSelection,
+      sliceAxis = uiState.graphSliceAxis,
+      hoverHighlightEnabled = uiState.settings.desktopHoverHighlightEnabled,
+      onSelectWindowTab = { next -> openEntryInWindow(next) },
+      onCloseWindowTab = { id -> closeMapWindowTab(id) },
+      onSelectionChange = { viewModel.setTableSelection(it) },
+      onSliceAxisChange = { viewModel.setGraphSliceAxis(it) },
+      onUpdateTableCell = { prof, tbl, r, c, v -> viewModel.updateProfileTableCell(prof, tbl, r, c, v) },
+      onApplyTableOp = { prof, tbl, sel, mode, op -> viewModel.applyProfileTableOperation(prof, tbl, sel, mode, op) },
+      onApplyCustomInterpolation = { prof, tbl, sel, mode, corners, weight ->
+        viewModel.applyProfileTableCustomInterpolation(prof, tbl, sel, mode, corners, weight)
+      },
+      onJumpToHex = { off ->
+        showMapTableWindow = false
+        viewModel.selectOffset(off)
+        navigateToView(ExtendedMainView.SIDE_BY_SIDE)
+      },
+      onOpenFullWorkspace = { entry ->
+        showMapTableWindow = false
+        when {
+          entry.winOlsMapId != null -> {
+            viewModel.selectWinOlsMap(entry.winOlsMapId)
+            navigateToView(ExtendedMainView.WINOLS_STUDIO)
+          }
+          entry.xdfProfileId != null -> {
+            uiState.availableXdfProfiles.find { it.id == entry.xdfProfileId }?.let { viewModel.selectXdfProfile(it) }
+            entry.xdfTableId?.let { viewModel.selectXdfTable(it) }
+            navigateToView(ExtendedMainView.TUNERPRO_XDF)
+          }
+          else -> {
+            viewModel.selectOffset(entry.address)
+            navigateToView(ExtendedMainView.TABLES_HISTOGRAMS)
+          }
+        }
+      },
+      onExportTableCsv = { fileName, csv -> launchCalibrationCsvExport(fileName, csv) },
+      onDismiss = { showMapTableWindow = false },
     )
   }
 

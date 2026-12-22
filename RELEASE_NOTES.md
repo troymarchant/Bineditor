@@ -1,26 +1,29 @@
 # HexBin Release Notes
 
-## Version 29.0 (Build 29) — December 16, 2026
+## Version 30.0 (Build 30) — December 22, 2026
 
 **Package:** `com.aistudio.bineditor.zqmvxr`
 
 ### Highlights
-- **Dependency Flowchart Overhaul & Safe Topology Layout:**
-  - Rebuilt the interactive Parameter Dependency & Ripple Flowchart around `DependencyFlowchartEngine` so nodes and causal airflow/fuel/spark/torque edges bind dynamically to discovered binary maps instead of remaining static demo blocks.
-  - Fixed narrow-viewport box collisions and right-edge clipping with safe-inset coordinate normalization, proportional ellipsis bounds, and clean single-step telemetry formatting.
-- **Found Maps Sidebar & Open-In-Tab Workflow:**
-  - Added a responsive **Found Maps Sidebar** (docked side rail on tablets/wide screens and animated drawer on phones) listing all discovered **WinOLS Project**, **Auto-Scanned Potential**, and **TunerPro XDF** maps with instant search, source filter chips, and an inline **Scan** action.
-  - Added one-tap **Open into Tab** controls and an **Open Map Tabs Strip** across Android and Windows Desktop so any found map launches straight into **WinOLS Studio**, **TunerPro XDF (Tables)**, **3D Surface**, or **Hex View** at its exact binary offset.
+- **Unified Indexed Maps & Tables List (`#01`, `#02`, ...):**
+  - Added a dedicated **Maps & Tables** workspace view unifying **TunerPro XDF Tables**, **WinOLS Project Maps**, **Auto-Scanned Potential Maps**, and **EFILive / HP Tuners** calibration maps into one numbered, searchable, and sortable index.
+  - Supports instant filtering by `#index`, `0xADDR` hex offset, title, category, or units, plus source filter chips, sort controls, and grouped vs. flat index toggles.
+- **Floating Window On Top (Android & Desktop):**
+  - Tapping any map or table opens it in a separate floating window on top (`Dialog` overlay on Android; always-on-top OS `Window` on Desktop) with open-window tabs, Prev/Next stepping, Maximize/Restore, and live binary editing.
+  - Seamlessly switch between **Table Grid**, **2D Curve**, and **3D Surface** views directly inside the floating window, or jump straight to the matching Hex offset or full editor.
+- **Direct Open-in-Window Entry Points:**
+  - Added open-in-window actions inside **TunerPro XDF**, **WinOLS Studio**, the **Search & Index Hub**, and the **Desktop Explorer Pane**.
 
 ---
 
 ### Google Play Console "What's New" (Copy-Paste Ready, Under 500 Characters)
 
 ```text
-Version 29.0 upgrades the Parameter Dependency Flowchart and map navigation:
-• Added a Found Maps Sidebar listing all WinOLS Project, Potential Scan, and TunerPro XDF maps with search and source filters.
-• Open any discovered map directly from the sidebar or flowchart inspector into WinOLS Studio, TunerPro XDF Tables, 3D Surface, or Hex View tabs.
-• Fixed flowchart node overlap, edge clipping, and telemetry readout formatting on compact and tablet screens.
+Version 30.0 adds a unified Indexed Maps & Tables List with floating windows on top:
+• Browse all XDF tables, WinOLS maps, auto-scanned maps, and EFILive/HPT tables in a numbered (#01, #02...) searchable index.
+• Tap any map or table to open it in a separate floating window on top with window tabs, Prev/Next stepping, and Maximize.
+• Switch between Table Grid, 2D Curve, and 3D Surface modes with live binary editing.
+• Desktop parity with always-on-top floating map windows.
 ```
 
 ---
@@ -37,6 +40,18 @@ Version 29.0 upgrades the Parameter Dependency Flowchart and map navigation:
 - **Startup & Stability Verification:**
   - Improved Robolectric `MainActivity` launch test lifecycle cleanup (`ActivityScenario`) to prevent UI idle timeouts across full-suite test runs.
   - Verified R8 code shrinking/obfuscation, startup DEX layout prioritization (Google Sign-In, Cloud Firestore sync, and Google Play Billing), and all 56 unit and Robolectric tests.
+
+---
+
+### Google Play Console "What's New" (Copy-Paste Ready, Under 500 Characters)
+
+```text
+Version 25.0 delivers build reliability, startup optimization, and test hardening:
+• Updated to Version 25.0 with verified R8 code shrinking, obfuscation, and DEX layout optimization.
+• Prioritized app entry, Google Sign-In, Cloud Sync, and Play Billing startup paths in classes.dex.
+• Improved launch stability and automated verification across Android and companion modules.
+• Includes Pro Members license sync, Privacy Policy access, and full ECU/binary tools.
+```
 
 ---
 

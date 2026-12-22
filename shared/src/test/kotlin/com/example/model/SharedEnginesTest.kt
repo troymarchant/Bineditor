@@ -435,43 +435,50 @@ class SharedEnginesTest {
   }
 
   @Test
-  fun `DependencyFlowchartEngine merges discovered maps into safe topology and traces ripple impacts`() {
-    val projectMaps = listOf(
-      WinOlsMapEntry(
-        id = "prj_boost",
-        name = "Boost WGDC Duty",
-        folder = "Boost Control",
-        address = 0x0520,
-        rows = 8,
-        cols = 8,
-        units = "kPa",
-      )
-    )
-    val potentialMaps = listOf(
-      WinOlsMapEntry(
-        id = "pot_spark",
-        name = "Knock Timing Map",
-        folder = "Potential Maps",
-        address = 0x0640,
-        rows = 12,
-        cols = 8,
-        isPotentialMap = true,
-        confidencePercent = 88,
-      )
-    )
-    val xdfProfile = TunerProXdfEngine.builtInProfiles.first()
-    val found = DependencyFlowchartEngine.buildFoundMaps(projectMaps, potentialMaps, xdfProfile)
-    assertTrue("Found maps must include WinOLS project map", found.any { it.id == "winols_prj_boost" && it.source == FoundMapSource.PROJECT })
-    assertTrue("Found maps must include WinOLS potential map", found.any { it.id == "winols_pot_spark" && it.source == FoundMapSource.POTENTIAL })
-    assertTrue("Found maps must include XDF tables", found.any { it.source == FoundMapSource.XDF })
+  fun `MapTableIndexEngine builds numbered deduplicated index, filters by index or hex, sorts, and resolves live tables`() {
+    val sample = SampleBinaries.list.first { it.name == "LS1_0411_VE_Spark.bin" }
+    val activeProfile = TunerProXdfEngine.populateProfile(TunerProXdfEngine.builtInProfiles.first(), sample.data)
+    val projectMaps = WinOlsEngine.buildDefaultProjectMaps(activeProfile, EcuFamily.GM_DELCO_LS1_E38, sample.data, sample.data)
+    val potentialMaps = WinOlsEngine.scanPotentialMaps(sample.data, sample.data)
 
-    val topology = DependencyFlowchartEngine.buildGraphTopology(found, focusedMapId = "winols_pot_spark")
-    assertTrue("Topology should include focused potential map node", topology.nodes.any { it.foundMap?.id == "winols_pot_spark" })
-    assertTrue("All node normalized coordinates must stay inside [0f, 1f]", topology.nodes.all { it.normX in 0f..1f && it.normY in 0f..1f })
+    val indexed = MapTableIndexEngine.buildIndex(
+      data = sample.data,
+      activeXdfProfile = activeProfile,
+      availableXdfProfiles = TunerProXdfEngine.builtInProfiles,
+      projectMaps = projectMaps + projectMaps.take(1), // duplicate should be deduplicated
+      potentialMaps = potentialMaps,
+      includeSuiteCatalog = true,
+    )
 
-    val impacts = DependencyFlowchartEngine.computeRippleImpacts("rpm_load", topology.edges)
-    assertEquals(1.0, impacts["rpm_load"] ?: 0.0, 0.001)
-    assertTrue("Downstream nodes should receive propagated ripple weight", (impacts["torque_lim"] ?: 0.0) > 0.0)
+    assertTrue("Indexed list should contain multiple maps and tables", indexed.size >= 4)
+    assertEquals(1, indexed.first().index)
+    assertEquals("#01", indexed.first().formattedIndex)
+    assertEquals(indexed.size, indexed.last().index)
+    assertTrue("Should include XDF tables", indexed.any { it.sourceKind == MapTableSourceKind.XDF_TABLE })
+    assertTrue("Should include WinOLS project maps", indexed.any { it.sourceKind == MapTableSourceKind.WINOLS_PROJECT })
+    assertTrue("Should include deduplicated unique IDs", indexed.map { it.id }.distinct().size == indexed.size)
+
+    // Filter by #01 and bare index number
+    val byHash = MapTableIndexEngine.filterAndSort(indexed, query = "#01")
+    assertTrue(byHash.any { it.index == 1 })
+
+    val firstEntry = indexed.first()
+    val byAddr = MapTableIndexEngine.filterAndSort(indexed, query = firstEntry.hexAddress)
+    assertTrue(byAddr.any { it.id == firstEntry.id })
+
+    // Sort by name
+    val byName = MapTableIndexEngine.filterAndSort(indexed, sortOrder = MapTableSortOrder.NAME)
+    assertTrue(byName.first().title.lowercase() <= byName.last().title.lowercase())
+
+    // Resolve live populated table for any entry
+    val (_, resolvedTable) = MapTableIndexEngine.resolvePopulatedTable(
+      entry = firstEntry,
+      data = sample.data,
+      activeProfile = activeProfile,
+      availableProfiles = TunerProXdfEngine.builtInProfiles,
+    )
+    assertTrue("Resolved table rows must be >= 1", resolvedTable.rows >= 1)
+    assertTrue("Resolved table cols must be >= 1", resolvedTable.cols >= 1)
   }
 }
 

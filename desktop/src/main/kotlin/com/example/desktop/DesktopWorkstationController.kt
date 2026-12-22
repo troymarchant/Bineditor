@@ -25,11 +25,13 @@ import com.example.model.EcuFamily
 import com.example.model.ExportResult
 import com.example.model.ExtractedString
 import com.example.model.FlashProgress
+import com.example.model.IndexedMapTableEntry
 import com.example.model.IndexedParameterItem
 import com.example.model.InterpolationMode
 import com.example.model.MacroBatchEngine
 import com.example.model.MacroScript
 import com.example.model.MacroStep
+import com.example.model.MapTableIndexEngine
 import com.example.model.ObdClearResult
 import com.example.model.ObdFaultEngine
 import com.example.model.ObdReadResult
@@ -97,6 +99,8 @@ data class DesktopWorkstationState(
   val winOlsWordFormat: WinOlsWordFormat = WinOlsWordFormat.UBYTE,
   val winOlsColumnsPerRow: Int = 16,
   val indexedParameters: List<IndexedParameterItem> = emptyList(),
+  val indexedMapsAndTables: List<IndexedMapTableEntry> = emptyList(),
+  val openMapTableWindows: List<IndexedMapTableEntry> = emptyList(),
   val extractedStrings: List<ExtractedString> = emptyList(),
   val detectedSignatures: List<DetectedSignature> = emptyList(),
   val tableSelection: TableSelectionRange = TableSelectionRange(0, 0, 7, 7),
@@ -117,7 +121,7 @@ data class DesktopWorkstationState(
   val canRedo: Boolean = false,
   val recentFiles: List<String> = emptyList(),
   val isDarkTheme: Boolean = true,
-  val statusMessage: String = "HexBin v21.0 Windows Workstation ready",
+  val statusMessage: String = "HexBin v30.0 Windows Workstation ready",
   val centerTab: DesktopCenterTab = DesktopCenterTab.OVERVIEW,
   val openTabWindows: Set<DesktopCenterTab> = emptySet(),
   val isPopout3DOpen: Boolean = false,
@@ -168,6 +172,50 @@ class DesktopWorkstationController(
 
   fun closeTabWindow(tab: DesktopCenterTab) {
     _state.update { it.copy(openTabWindows = it.openTabWindows - tab) }
+  }
+
+  fun openMapTableWindow(entry: IndexedMapTableEntry) {
+    _state.update { st ->
+      val nextWindows = if (st.openMapTableWindows.any { it.id == entry.id }) {
+        st.openMapTableWindows.map { if (it.id == entry.id) entry else it }
+      } else {
+        st.openMapTableWindows + entry
+      }
+      st.copy(
+        openMapTableWindows = nextWindows,
+        selectedOffset = if (entry.address in st.data.indices) entry.address else st.selectedOffset,
+        statusMessage = "Opened ${entry.formattedIndex} ${entry.title} in floating window on top (Esc to close)"
+      )
+    }
+    if (entry.winOlsMapId != null) {
+      selectWinOlsMap(entry.winOlsMapId!!)
+    } else if (entry.address in _state.value.data.indices) {
+      selectOffset(entry.address)
+    }
+  }
+
+  fun closeMapTableWindow(entryId: String) {
+    _state.update { st ->
+      st.copy(openMapTableWindows = st.openMapTableWindows.filterNot { it.id == entryId })
+    }
+  }
+
+  fun stepMapTableWindow(currentId: String, delta: Int) {
+    val st = _state.value
+    val list = st.indexedMapsAndTables
+    if (list.isEmpty()) return
+    val curIdx = list.indexOfFirst { it.id == currentId }
+    val nextIdx = if (curIdx < 0) 0 else (curIdx + delta + list.size) % list.size
+    val nextEntry = list[nextIdx]
+    _state.update { cur ->
+      val replaced = cur.openMapTableWindows.map { if (it.id == currentId) nextEntry else it }
+        .distinctBy { it.id }
+      cur.copy(
+        openMapTableWindows = replaced,
+        statusMessage = "Switched floating window to ${nextEntry.formattedIndex} ${nextEntry.title}"
+      )
+    }
+    if (nextEntry.address in st.data.indices) selectOffset(nextEntry.address)
   }
 
   fun toggleDarkTheme() {
@@ -974,6 +1022,14 @@ class DesktopWorkstationController(
       activeStructure = null,
       extractedStrings = strings,
     )
+    val mapTableIndex = MapTableIndexEngine.buildIndex(
+      data = bytes,
+      activeXdfProfile = xdf,
+      availableXdfProfiles = _state.value.availableXdfProfiles,
+      projectMaps = projMaps,
+      potentialMaps = potMaps,
+      includeSuiteCatalog = true,
+    )
     val initSnap = DesktopSnapshot(
       id = "snap_init_${System.currentTimeMillis()}",
       timestampMs = System.currentTimeMillis(),
@@ -1000,6 +1056,7 @@ class DesktopWorkstationController(
         winOlsPotentialMaps = potMaps,
         selectedWinOlsMapId = (projMaps.firstOrNull() ?: potMaps.firstOrNull())?.id,
         indexedParameters = index,
+        indexedMapsAndTables = mapTableIndex,
         extractedStrings = strings,
         detectedSignatures = sigs,
         snapshots = listOf(initSnap),
@@ -1031,6 +1088,14 @@ class DesktopWorkstationController(
       activeStructure = null,
       extractedStrings = strings,
     )
+    val mapTableIndex = MapTableIndexEngine.buildIndex(
+      data = newData,
+      activeXdfProfile = xdf,
+      availableXdfProfiles = st.availableXdfProfiles,
+      projectMaps = projMaps,
+      potentialMaps = potMaps,
+      includeSuiteCatalog = true,
+    )
     val safeOffset = st.selectedOffset.coerceIn(0, (newData.size - 1).coerceAtLeast(0))
     _state.update {
       it.copy(
@@ -1043,6 +1108,7 @@ class DesktopWorkstationController(
         winOlsProjectMaps = projMaps,
         winOlsPotentialMaps = potMaps,
         indexedParameters = index,
+        indexedMapsAndTables = mapTableIndex,
         extractedStrings = strings,
         detectedSignatures = sigs,
         canUndo = undoStack.isNotEmpty(),
@@ -1061,7 +1127,15 @@ class DesktopWorkstationController(
       activeStructure = null,
       extractedStrings = st.extractedStrings,
     )
-    _state.update { it.copy(indexedParameters = index) }
+    val mapTableIndex = MapTableIndexEngine.buildIndex(
+      data = st.data,
+      activeXdfProfile = st.activeXdfProfile,
+      availableXdfProfiles = st.availableXdfProfiles,
+      projectMaps = st.winOlsProjectMaps,
+      potentialMaps = st.winOlsPotentialMaps,
+      includeSuiteCatalog = true,
+    )
+    _state.update { it.copy(indexedParameters = index, indexedMapsAndTables = mapTableIndex) }
   }
 
   fun setStatus(msg: String) {

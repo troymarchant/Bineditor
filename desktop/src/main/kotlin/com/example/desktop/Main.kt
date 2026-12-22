@@ -71,8 +71,7 @@ import com.example.desktop.ui.DesktopVerticalScrollColumn
 import com.example.desktop.ui.DesktopWinOlsCurvePane
 import com.example.desktop.ui.DesktopWorkstationTheme
 import com.example.model.BatchInputFile
-import com.example.model.DependencyFlowchartEngine
-import com.example.model.FlowchartFoundMap
+import com.example.model.MapTableIndexEngine
 import com.example.model.SampleBinaries
 import com.example.model.SaveFormat
 import java.awt.datatransfer.DataFlavor
@@ -178,7 +177,7 @@ fun main(args: Array<String>) = application {
   Window(
     onCloseRequest = ::exitAndSaveWorkspace,
     state = mainWindowState,
-    title = "HexBin v21.0 Windows 10/11 Workstation — ${state.fileName}${if (state.isModified) "*" else ""}",
+    title = "HexBin v30.0 Windows 10/11 Workstation — ${state.fileName}${if (state.isModified) "*" else ""}",
     onPreviewKeyEvent = { event ->
       if (event.type != KeyEventType.KeyDown) return@Window false
       val ctrl = event.isCtrlPressed
@@ -272,7 +271,13 @@ fun main(args: Array<String>) = application {
         Item("Close All Fullscreen Tab Windows", enabled = state.openTabWindows.isNotEmpty(), onClick = {
           state.openTabWindows.toList().forEach { controller.closeTabWindow(it) }
         })
+        Item("Close All Floating Map Windows", enabled = state.openMapTableWindows.isNotEmpty(), onClick = {
+          state.openMapTableWindows.toList().forEach { controller.closeMapTableWindow(it.id) }
+        })
         Separator()
+        Item("Pop-Out First Indexed Map/Table Window", enabled = state.indexedMapsAndTables.isNotEmpty(), onClick = {
+          state.indexedMapsAndTables.firstOrNull()?.let { controller.openMapTableWindow(it) }
+        })
         Item("Pop-Out Live 3D Surface Window", onClick = { controller.setPopout3DOpen(true) })
         Item("Pop-Out Dependency Flowchart", onClick = { controller.setPopoutFlowchartOpen(true) })
         Item(if (state.isDarkTheme) "Switch to Daylight Theme" else "Switch to Cyber Dark Theme", onClick = { controller.toggleDarkTheme() })
@@ -294,7 +299,7 @@ fun main(args: Array<String>) = application {
                 .background(DesktopColors.CyberCyan)
                 .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-              Text("HEXBIN v21.0 WIN64", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
+              Text("HEXBIN v30.0 WIN64", color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp)
             }
             OutlinedButton(onClick = { showNewBinaryModal = true }) { Text("New .BIN", fontSize = 11.sp) }
             OutlinedButton(onClick = { openSingleFileChooser() }) { Text("Open", fontSize = 11.sp) }
@@ -331,6 +336,7 @@ fun main(args: Array<String>) = application {
               onSelectParameter = { offset, mapId ->
                 if (mapId != null) controller.selectWinOlsMap(mapId) else controller.selectOffset(offset)
               },
+              onOpenMapTableWindow = { entry -> controller.openMapTableWindow(entry) },
               onScanPotentialMaps = { controller.scanPotentialMaps() },
               onIndexAllParams = { controller.indexAllSupportedParameters() },
               modifier = Modifier.width(340.dp)
@@ -452,16 +458,39 @@ fun main(args: Array<String>) = application {
   if (state.isPopoutFlowchartOpen) {
     Window(
       onCloseRequest = { controller.setPopoutFlowchartOpen(false) },
-      state = rememberWindowState(width = 920.dp, height = 620.dp),
-      title = "HexBin Parameter Dependency Flowchart — ${state.fileName}"
+      state = rememberWindowState(width = 820.dp, height = 560.dp),
+      title = "HexBin v30.0 Parameter Dependency Flowchart — ${state.fileName}"
     ) {
       DesktopWorkstationTheme(darkTheme = state.isDarkTheme) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-          DesktopDependencyFlowchartPane(
-            state = state,
-            controller = controller,
-            showPopoutButton = false,
-          )
+          DesktopVerticalScrollColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            Text("Multi-Monitor Parameter Dependency Graph", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = DesktopColors.CyberCyan)
+            listOf(
+              Triple("RPM/MAP Axis (0x00D0)", "Main VE (0x0040)", "Volumetric efficiency airmass lookup"),
+              Triple("Main VE (0x0040)", "Target AFR / Lambda (0x0110)", "Stoichiometric & Power Enrichment demand"),
+              Triple("Boost Target (0x0430)", "High-Octane Spark (0x01A0)", "Load timing retard / knock margin"),
+              Triple("EGT Temp (0x0384)", "Target AFR / Lambda (0x0110)", "Component thermal protection enrichment"),
+              Triple("High-Octane Spark (0x01A0)", "Delivered Torque (0x0470)", "MBT torque model & shift pressure"),
+            ).forEach { (src, dst, desc) ->
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(MaterialTheme.colorScheme.surfaceVariant)
+                  .clickable {
+                    controller.selectOffset(src.substringAfter("0x").substringBefore(")").toIntOrNull(16) ?: 0)
+                  }
+                  .padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+              ) {
+                Text("$src  ->  $dst", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = DesktopColors.CyberCyan)
+                Text(desc, fontSize = 11.sp, color = DesktopColors.NeonEmerald)
+              }
+            }
+          }
         }
       }
     }
@@ -474,7 +503,7 @@ fun main(args: Array<String>) = application {
       Window(
         onCloseRequest = { controller.closeTabWindow(tab) },
         state = tabWindowState,
-        title = "HexBin v21.0 Fullscreen — ${tab.label} (${state.fileName})",
+        title = "HexBin v30.0 Fullscreen — ${tab.label} (${state.fileName})",
         onPreviewKeyEvent = { event ->
           if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
             controller.closeTabWindow(tab)
@@ -551,6 +580,147 @@ fun main(args: Array<String>) = application {
       }
     }
   }
+
+  // Separate Always-On-Top Floating Window for Each Opened Map/Table from the Indexed List
+  state.openMapTableWindows.forEach { entry ->
+    key(entry.id) {
+      val mapWinState = rememberWindowState(width = 760.dp, height = 560.dp)
+      val (_, populatedTable) = remember(entry.id, state.data, state.activeXdfProfile, state.availableXdfProfiles) {
+        MapTableIndexEngine.resolvePopulatedTable(
+          entry = entry,
+          data = state.data,
+          activeProfile = state.activeXdfProfile,
+          availableProfiles = state.availableXdfProfiles,
+        )
+      }
+      Window(
+        onCloseRequest = { controller.closeMapTableWindow(entry.id) },
+        state = mapWinState,
+        alwaysOnTop = true,
+        title = "${entry.formattedIndex} ${entry.title} (${entry.hexAddress} • ${entry.dimensionsLabel}) — HexBin v30.0",
+        onPreviewKeyEvent = { event ->
+          if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+            controller.closeMapTableWindow(entry.id)
+            true
+          } else {
+            false
+          }
+        }
+      ) {
+        DesktopWorkstationTheme(darkTheme = state.isDarkTheme) {
+          Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(MaterialTheme.colorScheme.surface)
+                  .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.weight(1f)
+                ) {
+                  Box(
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(6.dp))
+                      .background(DesktopColors.CyberCyan)
+                      .padding(horizontal = 8.dp, vertical = 4.dp)
+                  ) {
+                    Text(entry.formattedIndex, color = Color.Black, fontWeight = FontWeight.Black, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                  }
+                  Column {
+                    Text(entry.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = DesktopColors.CyberCyan)
+                    Text(
+                      "${entry.hexAddress} • ${entry.dimensionsLabel} • ${entry.sourceKind.label}${if (entry.units.isNotBlank()) " • ${entry.units}" else ""}",
+                      fontFamily = FontFamily.Monospace,
+                      fontSize = 11.sp,
+                      color = DesktopColors.NeonEmerald
+                    )
+                  }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                  OutlinedButton(onClick = { controller.stepMapTableWindow(entry.id, -1) }) {
+                    Text("Prev", fontSize = 11.sp)
+                  }
+                  OutlinedButton(onClick = { controller.stepMapTableWindow(entry.id, 1) }) {
+                    Text("Next", fontSize = 11.sp)
+                  }
+                  OutlinedButton(onClick = {
+                    controller.selectOffset(entry.address)
+                    controller.setCenterTab(DesktopCenterTab.HEX_GRID)
+                  }) {
+                    Text("Jump Hex", fontSize = 11.sp)
+                  }
+                  Button(
+                    onClick = { controller.closeMapTableWindow(entry.id) },
+                    colors = ButtonDefaults.buttonColors(containerColor = DesktopColors.NeonAmber, contentColor = Color.Black)
+                  ) {
+                    Text("Close (Esc)", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                  }
+                }
+              }
+
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.weight(1f).fillMaxWidth()
+              ) {
+                Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  if (entry.description.isNotBlank()) {
+                    Text(entry.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  }
+                  DesktopVerticalScrollColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                  ) {
+                    val values = populatedTable.cellValues
+                    if (values.isEmpty()) {
+                      Text("No live bytes within binary bounds for ${entry.hexAddress}.", fontSize = 12.sp, color = DesktopColors.NeonRose)
+                    } else {
+                      values.forEachIndexed { rIdx, rowVals ->
+                        DesktopHorizontalScrollRow(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                          Box(
+                            modifier = Modifier
+                              .width(42.dp)
+                              .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                          ) {
+                            Text("R%02d".format(Locale.US, rIdx + 1), fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = DesktopColors.CyberCyan)
+                          }
+                          rowVals.forEach { cellVal ->
+                            Box(
+                              modifier = Modifier
+                                .width(60.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                              contentAlignment = Alignment.Center
+                            ) {
+                              Text(
+                                text = "%.1f".format(Locale.US, cellVal),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                              )
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 }
 
 @Composable
@@ -593,11 +763,55 @@ private fun DesktopCenterTabContent(
       onAdjustColumns = { controller.adjustWinOlsColumns(it) },
       onJumpNextDiff = { controller.jumpToNextDiff() }
     )
-    DesktopCenterTab.DEPENDENCY_GRAPH -> DesktopDependencyFlowchartPane(
-      state = state,
-      controller = controller,
-      showPopoutButton = true,
-    )
+    DesktopCenterTab.DEPENDENCY_GRAPH -> DesktopVerticalScrollColumn(
+      modifier = Modifier.fillMaxSize().padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text("ECU Parameter Dependency Graph", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = DesktopColors.CyberCyan)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedButton(onClick = { controller.setPopoutFlowchartOpen(true) }) {
+            Text("Pop-Out Flowchart", fontSize = 11.sp)
+          }
+          Button(onClick = { controller.openTabWindow(DesktopCenterTab.TABLE_2D) }) {
+            Text("Edit Linked Tables", fontSize = 11.sp)
+          }
+        }
+      }
+      listOf(
+        Triple("RPM / MAP Load Axis (0x00D0)", "Main VE Table (0x0040)", "Volumetric efficiency airflow demand calculation"),
+        Triple("Main VE Table (0x0040)", "Target AFR / Lambda (0x0110)", "Fueling target lookup & power enrichment"),
+        Triple("Boost Target (0x0430)", "High-Octane Spark (0x01A0)", "Load timing advance & knock margin"),
+        Triple("EGT Temp Threshold (0x0384)", "Target AFR / Lambda (0x0110)", "Exhaust thermal protection enrichment"),
+        Triple("High-Octane Spark (0x01A0)", "Delivered Torque Model (0x0470)", "MBT torque estimate & TCU shift line pressure"),
+      ).forEach { (src, dst, desc) ->
+        Card(
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+              val targetAddr = src.substringAfter("0x").substringBefore(")").toIntOrNull(16) ?: 0
+              controller.selectOffset(targetAddr)
+            }
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text("$src  ->  $dst", fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = DesktopColors.CyberCyan)
+              Text(desc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("Inspect Offset", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = DesktopColors.NeonEmerald)
+          }
+        }
+      }
+    }
     DesktopCenterTab.OBD_DIAGNOSTICS -> DesktopObdDiagnosticsPane(
       state = state,
       onSelectAdapter = { controller.selectHardwareDevice(it) },
@@ -608,190 +822,6 @@ private fun DesktopCenterTabContent(
       onBuildReportText = { controller.buildObdReportText() },
       onStatusNotice = { controller.setStatus(it) }
     )
-  }
-}
-
-@Composable
-private fun DesktopDependencyFlowchartPane(
-  state: DesktopWorkstationState,
-  controller: DesktopWorkstationController,
-  showPopoutButton: Boolean,
-) {
-  val foundMaps = remember(state.winOlsProjectMaps, state.winOlsPotentialMaps, state.activeXdfProfile) {
-    DependencyFlowchartEngine.buildFoundMaps(
-      projectMaps = state.winOlsProjectMaps,
-      potentialMaps = state.winOlsPotentialMaps,
-      xdfProfile = state.activeXdfProfile,
-    )
-  }
-  var sidebarQuery by remember { mutableStateOf("") }
-  var selectedMapId by remember { mutableStateOf<String?>(foundMaps.firstOrNull()?.id) }
-  val topology = remember(foundMaps, selectedMapId) {
-    DependencyFlowchartEngine.buildGraphTopology(
-      foundMaps = foundMaps,
-      focusedMapId = selectedMapId,
-    )
-  }
-  val filteredMaps = remember(foundMaps, sidebarQuery) {
-    val q = sidebarQuery.trim().lowercase(Locale.US)
-    if (q.isEmpty()) foundMaps else foundMaps.filter {
-      it.title.lowercase(Locale.US).contains(q) ||
-        "0x%04x".format(Locale.US, it.address).contains(q)
-    }
-  }
-
-  fun openFoundMapIntoDesktopTab(map: FlowchartFoundMap, targetTab: DesktopCenterTab) {
-    if (map.winOlsMapId != null) {
-      controller.selectWinOlsMap(map.winOlsMapId!!)
-    } else {
-      controller.selectByteRange(map.address, (map.rows * map.cols).coerceAtLeast(1))
-    }
-    controller.openTabWindow(targetTab)
-    controller.setStatus("Opened '${map.title}' in ${targetTab.label}")
-  }
-
-  Row(
-    modifier = Modifier.fillMaxSize().padding(12.dp),
-    horizontalArrangement = Arrangement.spacedBy(12.dp)
-  ) {
-    Surface(
-      shape = RoundedCornerShape(10.dp),
-      color = MaterialTheme.colorScheme.surfaceVariant,
-      modifier = Modifier.width(270.dp).fillMaxHeight()
-    ) {
-      Column(
-        modifier = Modifier.fillMaxSize().padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Text("Found Maps (${foundMaps.size})", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = DesktopColors.CyberCyan)
-          OutlinedButton(onClick = { controller.scanPotentialMaps() }) {
-            Text("Scan", fontSize = 11.sp)
-          }
-        }
-        OutlinedTextField(
-          value = sidebarQuery,
-          onValueChange = { sidebarQuery = it },
-          placeholder = { Text("Search map or 0xADDR...", fontSize = 11.sp) },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth()
-        )
-        DesktopVerticalScrollColumn(
-          modifier = Modifier.weight(1f).fillMaxWidth(),
-          verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-          filteredMaps.forEach { map ->
-            val isSelected = map.id == selectedMapId
-            Card(
-              colors = CardDefaults.cardColors(
-                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-              ),
-              modifier = Modifier
-                .fillMaxWidth()
-                .clickable {
-                  selectedMapId = map.id
-                  if (map.winOlsMapId != null) controller.selectWinOlsMap(map.winOlsMapId!!)
-                  else controller.selectOffset(map.address)
-                }
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = "${map.source.label} • 0x%04X".format(Locale.US, map.address),
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = DesktopColors.CyberCyan
-                  )
-                  Text(map.title, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                  Text("${map.rows}×${map.cols} • ${map.unitLabel}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                TextButton(
-                  onClick = {
-                    val tab = if (map.winOlsMapId != null) DesktopCenterTab.WINOLS_CURVE else DesktopCenterTab.TABLE_2D
-                    openFoundMapIntoDesktopTab(map, tab)
-                  }
-                ) {
-                  Text("Open", fontSize = 11.sp, color = DesktopColors.NeonEmerald, fontWeight = FontWeight.Bold)
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-    DesktopVerticalScrollColumn(
-      modifier = Modifier.weight(1f).fillMaxHeight(),
-      verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text("ECU Parameter Dependency Graph (${topology.nodes.size} nodes)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = DesktopColors.CyberCyan)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          if (showPopoutButton) {
-            OutlinedButton(onClick = { controller.setPopoutFlowchartOpen(true) }) {
-              Text("Pop-Out Flowchart", fontSize = 11.sp)
-            }
-          }
-          Button(onClick = { controller.openTabWindow(DesktopCenterTab.TABLE_2D) }) {
-            Text("Edit Linked Tables", fontSize = 11.sp)
-          }
-        }
-      }
-      topology.edges.forEach { edge ->
-        val src = topology.nodes.find { it.id == edge.fromId }
-        val dst = topology.nodes.find { it.id == edge.toId }
-        if (src != null && dst != null) {
-          Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            modifier = Modifier
-              .fillMaxWidth()
-              .clickable {
-                src.foundMap?.winOlsMapId?.let { controller.selectWinOlsMap(it) } ?: controller.selectOffset(src.address)
-              }
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth().padding(12.dp),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                  text = "${src.title} (0x%04X)  ->  ${dst.title} (0x%04X)".format(Locale.US, src.address, dst.address),
-                  fontWeight = FontWeight.Bold,
-                  fontFamily = FontFamily.Monospace,
-                  fontSize = 12.sp,
-                  color = DesktopColors.CyberCyan
-                )
-                Text("${edge.relationLabel} • Coupling ${(edge.weight * 100).toInt()}%", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-              }
-              TextButton(onClick = {
-                dst.foundMap?.let {
-                  val tab = if (it.winOlsMapId != null) DesktopCenterTab.WINOLS_CURVE else DesktopCenterTab.TABLE_2D
-                  openFoundMapIntoDesktopTab(it, tab)
-                } ?: run {
-                  controller.selectOffset(dst.address)
-                  controller.openTabWindow(DesktopCenterTab.TABLE_2D)
-                }
-              }) {
-                Text("Open Tab", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = DesktopColors.NeonEmerald)
-              }
-            }
-          }
-        }
-      }
-    }
   }
 }
 

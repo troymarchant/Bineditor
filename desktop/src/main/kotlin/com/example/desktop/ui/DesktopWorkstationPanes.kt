@@ -58,7 +58,11 @@ import com.example.model.BinaryFindReplaceEngine
 import com.example.model.BinarySearchKind
 import com.example.model.CalibrationLogicEngine
 import com.example.model.DataInspector
+import com.example.model.IndexedMapTableEntry
 import com.example.model.InterpolationMode
+import com.example.model.MapTableIndexEngine
+import com.example.model.MapTableSortOrder
+import com.example.model.MapTableSourceKind
 import com.example.model.ParameterIndexEngine
 import com.example.model.ParameterSourceKind
 import com.example.model.PhysicalUnitMode
@@ -74,11 +78,14 @@ fun DesktopLeftExplorerPane(
   onScanPotentialMaps: () -> Unit,
   onIndexAllParams: () -> Unit,
   modifier: Modifier = Modifier,
+  onOpenMapTableWindow: ((IndexedMapTableEntry) -> Unit)? = null,
 ) {
+  var showMapsIndex by remember { mutableStateOf(true) }
   var query by remember { mutableStateOf("") }
   var minAddrHex by remember { mutableStateOf("") }
   var maxAddrHex by remember { mutableStateOf("") }
   var sourceFilter by remember { mutableStateOf<ParameterSourceKind?>(null) }
+  var mapSourceFilter by remember { mutableStateOf<MapTableSourceKind?>(null) }
 
   val minAddr = remember(minAddrHex) { ParameterIndexEngine.parseHexAddressOrNull(minAddrHex) }
   val maxAddr = remember(maxAddrHex) { ParameterIndexEngine.parseHexAddressOrNull(maxAddrHex) }
@@ -93,6 +100,15 @@ fun DesktopLeftExplorerPane(
     )
   }
 
+  val filteredMaps = remember(state.indexedMapsAndTables, query, mapSourceFilter) {
+    MapTableIndexEngine.filterAndSort(
+      items = state.indexedMapsAndTables,
+      query = query,
+      sourceFilter = mapSourceFilter,
+      sortOrder = MapTableSortOrder.ADDRESS
+    )
+  }
+
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
@@ -104,95 +120,202 @@ fun DesktopLeftExplorerPane(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
-        Text("Parameter & Map Explorer", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = DesktopColors.CyberCyan)
+        Text(
+          if (showMapsIndex) "Maps & Tables Index" else "Parameter Explorer",
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.sp,
+          color = DesktopColors.CyberCyan
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           TextButton(onClick = onScanPotentialMaps) {
-            Text("Identify Maps", fontSize = 11.sp, color = DesktopColors.NeonEmerald)
+            Text("Scan Maps", fontSize = 11.sp, color = DesktopColors.NeonEmerald)
           }
           TextButton(onClick = onIndexAllParams) {
-            Text("Re-Index All", fontSize = 11.sp)
+            Text("Re-Index", fontSize = 11.sp)
           }
         }
+      }
+
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        FilterChip(
+          selected = showMapsIndex,
+          onClick = { showMapsIndex = true },
+          label = { Text("Maps # (${state.indexedMapsAndTables.size})", fontSize = 10.sp) }
+        )
+        FilterChip(
+          selected = !showMapsIndex,
+          onClick = { showMapsIndex = false },
+          label = { Text("Params (${state.indexedParameters.size})", fontSize = 10.sp) }
+        )
       }
 
       OutlinedTextField(
         value = query,
         onValueChange = { query = it },
-        label = { Text("Filter EFILive, HPT, XDF or 0xHex...", fontSize = 11.sp) },
+        label = {
+          Text(
+            if (showMapsIndex) "Search #01, title, or 0xHex..." else "Filter EFILive, HPT, XDF or 0xHex...",
+            fontSize = 11.sp
+          )
+        },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
       )
 
-      Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-          value = minAddrHex,
-          onValueChange = { minAddrHex = it },
-          label = { Text("0xFrom", fontSize = 10.sp) },
-          singleLine = true,
-          modifier = Modifier.weight(1f)
-        )
-        OutlinedTextField(
-          value = maxAddrHex,
-          onValueChange = { maxAddrHex = it },
-          label = { Text("0xTo", fontSize = 10.sp) },
-          singleLine = true,
-          modifier = Modifier.weight(1f)
-        )
-      }
-
-      DesktopHorizontalScrollRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-      ) {
-        FilterChip(
-          selected = sourceFilter == null,
-          onClick = { sourceFilter = null },
-          label = { Text("All (${state.indexedParameters.size})", fontSize = 10.sp) }
-        )
-        listOf(
-          ParameterSourceKind.EFILIVE_PID,
-          ParameterSourceKind.HPTUNERS_PARAM,
-          ParameterSourceKind.WINOLS_POTENTIAL,
-          ParameterSourceKind.XDF_TABLE,
-        ).forEach { kind ->
-          FilterChip(
-            selected = sourceFilter == kind,
-            onClick = { sourceFilter = if (sourceFilter == kind) null else kind },
-            label = { Text(kind.label, fontSize = 10.sp) }
+      if (!showMapsIndex) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+          OutlinedTextField(
+            value = minAddrHex,
+            onValueChange = { minAddrHex = it },
+            label = { Text("0xFrom", fontSize = 10.sp) },
+            singleLine = true,
+            modifier = Modifier.weight(1f)
+          )
+          OutlinedTextField(
+            value = maxAddrHex,
+            onValueChange = { maxAddrHex = it },
+            label = { Text("0xTo", fontSize = 10.sp) },
+            singleLine = true,
+            modifier = Modifier.weight(1f)
           )
         }
-      }
 
-      DesktopLazyColumnWithScrollbar(
-        modifier = Modifier.weight(1f).fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-      ) {
-        items(filtered, key = { it.id }) { item ->
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(6.dp))
-              .background(MaterialTheme.colorScheme.surfaceVariant)
-              .clickable { onSelectParameter(item.address, item.winOlsMapId) }
-              .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(item.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        DesktopHorizontalScrollRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          FilterChip(
+            selected = sourceFilter == null,
+            onClick = { sourceFilter = null },
+            label = { Text("All (${state.indexedParameters.size})", fontSize = 10.sp) }
+          )
+          listOf(
+            ParameterSourceKind.EFILIVE_PID,
+            ParameterSourceKind.HPTUNERS_PARAM,
+            ParameterSourceKind.WINOLS_POTENTIAL,
+            ParameterSourceKind.XDF_TABLE,
+          ).forEach { kind ->
+            FilterChip(
+              selected = sourceFilter == kind,
+              onClick = { sourceFilter = if (sourceFilter == kind) null else kind },
+              label = { Text(kind.label, fontSize = 10.sp) }
+            )
+          }
+        }
+
+        DesktopLazyColumnWithScrollbar(
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          items(filtered, key = { it.id }) { item ->
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable { onSelectParameter(item.address, item.winOlsMapId) }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(item.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(
+                  text = "0x%04X • ${item.sourceKind.label} • ${item.dimensionsLabel}".format(Locale.US, item.address),
+                  fontSize = 10.sp,
+                  fontFamily = FontFamily.Monospace,
+                  color = DesktopColors.CyberCyan
+                )
+              }
               Text(
-                text = "0x%04X • ${item.sourceKind.label} • ${item.dimensionsLabel}".format(Locale.US, item.address),
+                text = item.liveValuePreview,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
-                color = DesktopColors.CyberCyan
+                color = DesktopColors.NeonEmerald
               )
             }
-            Text(
-              text = item.liveValuePreview,
-              fontSize = 10.sp,
-              fontFamily = FontFamily.Monospace,
-              color = DesktopColors.NeonEmerald
+          }
+        }
+      } else {
+        DesktopHorizontalScrollRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          FilterChip(
+            selected = mapSourceFilter == null,
+            onClick = { mapSourceFilter = null },
+            label = { Text("All (${state.indexedMapsAndTables.size})", fontSize = 10.sp) }
+          )
+          MapTableSourceKind.entries.forEach { kind ->
+            FilterChip(
+              selected = mapSourceFilter == kind,
+              onClick = { mapSourceFilter = if (mapSourceFilter == kind) null else kind },
+              label = { Text(kind.shortBadge, fontSize = 10.sp) }
             )
+          }
+        }
+
+        DesktopLazyColumnWithScrollbar(
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+          items(filteredMaps, key = { it.id }) { entry ->
+            val isOpen = state.openMapTableWindows.any { it.id == entry.id }
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(
+                  if (isOpen) DesktopColors.CyberCyan.copy(alpha = 0.16f)
+                  else MaterialTheme.colorScheme.surfaceVariant
+                )
+                .border(
+                  width = if (isOpen) 1.dp else 0.dp,
+                  color = if (isOpen) DesktopColors.CyberCyan else Color.Transparent,
+                  shape = RoundedCornerShape(6.dp)
+                )
+                .clickable {
+                  if (onOpenMapTableWindow != null) {
+                    onOpenMapTableWindow(entry)
+                  } else {
+                    onSelectParameter(entry.address, entry.winOlsMapId)
+                  }
+                }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Box(
+                modifier = Modifier
+                  .clip(RoundedCornerShape(4.dp))
+                  .background(DesktopColors.CyberCyan.copy(alpha = 0.18f))
+                  .padding(horizontal = 6.dp, vertical = 3.dp)
+              ) {
+                Text(
+                  text = entry.formattedIndex,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  fontFamily = FontFamily.Monospace,
+                  color = DesktopColors.CyberCyan
+                )
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Text(entry.title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                  text = "${entry.hexAddress} • ${entry.dimensionsLabel} • ${entry.sourceKind.shortBadge}",
+                  fontSize = 10.sp,
+                  fontFamily = FontFamily.Monospace,
+                  color = DesktopColors.NeonEmerald
+                )
+              }
+              Text(
+                text = if (isOpen) "OPEN" else "POP",
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                color = if (isOpen) DesktopColors.NeonEmerald else DesktopColors.CyberCyan
+              )
+            }
           }
         }
       }
@@ -224,7 +347,7 @@ fun DesktopOverviewCenterPane(
       modifier = Modifier.fillMaxWidth()
     ) {
       Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("HexBin v21.0 Windows 10/11 Workstation", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DesktopColors.CyberCyan)
+        Text("HexBin v30.0 Windows 10/11 Workstation", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = DesktopColors.CyberCyan)
         Text(
           text = "File: ${state.fileName} (${state.data.size} B) • ECU: ${state.ecuFamily.label} • Diffs vs Orig: $modifiedCount B",
           fontFamily = FontFamily.Monospace,
