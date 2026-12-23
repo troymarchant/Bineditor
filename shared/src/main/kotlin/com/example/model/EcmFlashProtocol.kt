@@ -130,8 +130,10 @@ object EcmFlashProtocol {
     val cmds = mutableListOf(
       "ATZ",
       "ATE0",
+      "ATL0",
       "ATS0",
       "ATH1",
+      "ATAT1",
       profile.protocolCmd,
     )
     if (profile.txHeader.isNotBlank()) {

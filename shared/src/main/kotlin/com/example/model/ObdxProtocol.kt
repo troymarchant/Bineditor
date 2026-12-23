@@ -160,23 +160,144 @@ object ObdxProtocol {
   }
 
   fun extractFirmwareBanner(vararg responses: String): String {
+    val ignoredEchoes = setOf(
+      "AT",
+      "ATD",
+      "ATZ",
+      "ATI",
+      "ATE0",
+      "ATE1",
+      "ATL0",
+      "ATL1",
+      "ATS0",
+      "ATS1",
+      "ATH0",
+      "ATH1",
+      "ATAT0",
+      "ATAT1",
+      "ATAT2",
+      "ATSP0",
+      "ATDP",
+      "ATDPN",
+      "ATRV",
+      "AT@1",
+      "STIX",
+      "OK",
+      "?",
+    )
     val lines = responses
       .flatMap { it.replace("\r", "\n").lines() }
       .map { it.replace(">", "").trim() }
       .filter { line ->
-        line.isNotBlank() &&
-          !line.equals("ATZ", ignoreCase = true) &&
-          !line.equals("ATI", ignoreCase = true) &&
-          !line.equals("ATE0", ignoreCase = true) &&
-          !line.equals("STIX", ignoreCase = true) &&
-          !line.equals("AT@1", ignoreCase = true) &&
-          !line.equals("OK", ignoreCase = true) &&
-          line != "?"
+        line.isNotBlank() && line.uppercase(Locale.US) !in ignoredEchoes
       }
       .distinct()
     return lines.joinToString(" • ").take(96).ifBlank {
       responses.firstOrNull { it.isNotBlank() }?.replace(">", "")?.trim()?.take(64) ?: "AT Handshake OK"
     }
+  }
+
+  /**
+   * Formats an AT or OBD command with strict single CR (`\r`) termination.
+   * Avoids `\r\n`, which causes some STM32 VCP / VXDIAG VCX Nano and ELM327 firmwares
+   * to repeat the previous command on the trailing LF byte.
+   */
+  fun formatAtCommandFrame(command: String): ByteArray {
+    val clean = command.replace("\r", "").replace("\n", "").trim()
+    return "$clean\r".toByteArray(Charsets.US_ASCII)
+  }
+
+  /**
+   * Recommended serial baud search order for USB/COM OBD adapters.
+   */
+  fun recommendedBaudRates(isVcxNano: Boolean, isObdx: Boolean): List<Int> = when {
+    isObdx -> listOf(115200, 500000, 38400)
+    isVcxNano -> listOf(115200, 38400, 9600, 500000)
+    else -> listOf(115200, 38400, 9600)
+  }
+
+  /**
+   * Returns an appropriate wire timeout for the given AT / OBD / UDS command.
+   * `ATZ` hardware resets on STM32 VCP / VCX Nano adapters routinely take 800-1500 ms.
+   */
+  fun commandTimeoutMs(command: String, isBluetooth: Boolean = false): Int {
+    val upper = command.trim().uppercase(Locale.US)
+    val btBonus = if (isBluetooth) 200 else 0
+    return when {
+      upper.isEmpty() -> 300 + btBonus
+      upper == "ATZ" || upper == "ATD" -> 1500 + btBonus
+      upper.startsWith("ATSP") -> 900 + btBonus
+      upper == "ATI" || upper == "AT@1" -> 700 + btBonus
+      upper.startsWith("AT") -> 600 + btBonus
+      upper == "04" || upper.startsWith("14") -> 1200 + btBonus
+      upper.startsWith("23") || upper.startsWith("36") -> 1200 + btBonus
+      else -> 1100 + btBonus
+    }
+  }
+
+  /**
+   * Handshake AT sequence tailored for USB CDC-ACM adapters.
+   * Skips STN-only `STIX` on VXDIAG VCX Nano so the firmware doesn't reply `?`.
+   */
+  fun buildAtInitCommands(includeStix: Boolean, spacesEnabled: Boolean = true): List<String> = buildList {
+    add("ATZ")
+    add("ATE0")
+    add("ATL0")
+    add(if (spacesEnabled) "ATS1" else "ATS0")
+    add("ATI")
+    add("AT@1")
+    if (includeStix) add("STIX")
+  }
+
+  /**
+   * Diagnostic session initialization sequence compatible with VCX Nano, OBDX Pro VT, and ELM327.
+   * Uses `ATS1` (spaces on) so multi-ECU CAN headers stay cleanly separated for DTC parsing.
+   */
+  fun buildObdDiagnosticInitCommands(isVcxNano: Boolean = false): List<String> = buildList {
+    add("ATZ")
+    add("ATE0")
+    add("ATL0")
+    add("ATS1")
+    add("ATH1")
+    add("ATAT1")
+    add("ATSP0")
+    add("ATI")
+    if (isVcxNano) add("AT@1")
+  }
+
+  /**
+   * Computes the FTDI baud divisor (`wValue`) for standard FT232R/FT230X SIO_SET_BAUD_RATE control transfers.
+   */
+  fun ftdiBaudDivisor(baudRate: Int): Int = when (baudRate) {
+    500000 -> 0x0006
+    115200 -> 0x001A
+    38400 -> 0x004E
+    9600 -> 0x4138
+    else -> 0x001A
+  }
+
+  /**
+   * Strips the 2-byte FTDI modem-status header from every 64-byte bulk IN packet when `vendorId == 0x0403`.
+   * Leaves STM32 VCP / VXDIAG VCX Nano CDC-ACM (`0x0483`) and other vendors completely untouched.
+   */
+  fun stripFtdiModemStatus(rawBytes: ByteArray, length: Int, vendorId: Int?): ByteArray {
+    val safeLen = length.coerceIn(0, rawBytes.size)
+    if (safeLen == 0) return ByteArray(0)
+    if (vendorId != 0x0403) return rawBytes.copyOfRange(0, safeLen)
+    if (safeLen <= 2) return ByteArray(0)
+    val packetSize = 64
+    val out = ArrayList<Byte>(safeLen)
+    var offset = 0
+    while (offset < safeLen) {
+      val chunkEnd = minOf(offset + packetSize, safeLen)
+      if (chunkEnd - offset > 2) {
+        for (i in (offset + 2) until chunkEnd) {
+          out.add(rawBytes[i])
+        }
+      }
+      offset = chunkEnd
+    }
+    return out.toByteArray()
   }
 
   /**

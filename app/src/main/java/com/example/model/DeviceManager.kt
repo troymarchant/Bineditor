@@ -27,11 +27,13 @@ import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 object DeviceManager {
 
   const val ACTION_USB_PERMISSION = "com.example.USB_PERMISSION"
   private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+  private val verifiedBaudByPath = ConcurrentHashMap<String, Int>()
 
   fun scanUsbDevices(context: Context): List<ConnectedHardwareDevice> {
     val results = mutableListOf<ConnectedHardwareDevice>()
@@ -273,16 +275,79 @@ object DeviceManager {
   private data class UsbSerialHandle(
     val connection: UsbDeviceConnection,
     val interfaceIndex: Int,
+    val cdcControlInterfaceIndex: Int?,
+    val vendorId: Int,
+    val controlTargets: List<Int>,
     val inEndpoint: UsbEndpoint,
     val outEndpoint: UsbEndpoint,
   ) {
     fun close(usbDevice: UsbDevice) {
       runCatching { connection.releaseInterface(usbDevice.getInterface(interfaceIndex)) }
+      cdcControlInterfaceIndex?.takeIf { it != interfaceIndex }?.let { ctrlIdx ->
+        runCatching { connection.releaseInterface(usbDevice.getInterface(ctrlIdx)) }
+      }
       runCatching { connection.close() }
     }
   }
 
-  private fun openUsbBulkSerial(context: Context, target: ConnectedHardwareDevice): Result<Pair<UsbDevice, UsbSerialHandle>> {
+  private fun applyUsbLineCoding(
+    conn: UsbDeviceConnection,
+    vendorId: Int,
+    controlTargets: List<Int>,
+    dataInterfaceId: Int,
+    baudRate: Int,
+  ) {
+    val baudLe = byteArrayOf(
+      (baudRate and 0xFF).toByte(),
+      ((baudRate ushr 8) and 0xFF).toByte(),
+      ((baudRate ushr 16) and 0xFF).toByte(),
+      ((baudRate ushr 24) and 0xFF).toByte(),
+    )
+    when (vendorId) {
+      0x0403 -> {
+        // FTDI reset, baud divisor, DTR + RTS
+        conn.controlTransfer(0x40, 0x00, 0x00, 0, null, 0, 200)
+        conn.controlTransfer(0x40, 0x03, ObdxProtocol.ftdiBaudDivisor(baudRate), 0, null, 0, 200)
+        conn.controlTransfer(0x40, 0x01, 0x0303, 0, null, 0, 200)
+      }
+      0x10C4 -> {
+        // Silicon Labs CP210x IFC_ENABLE + baud + DTR/RTS
+        conn.controlTransfer(0x41, 0x00, 0x0001, dataInterfaceId, null, 0, 200)
+        conn.controlTransfer(0x41, 0x1E, 0, dataInterfaceId, baudLe, baudLe.size, 200)
+        conn.controlTransfer(0x41, 0x07, 0x0303, dataInterfaceId, null, 0, 200)
+      }
+      0x1A86 -> {
+        // WCH CH340/CH341 init + baud + DTR/RTS
+        val ch340Factor = when (baudRate) {
+          9600 -> 0xB202
+          38400 -> 0xCC02
+          else -> 0xCC03
+        }
+        conn.controlTransfer(0x40, 0xA1, 0, 0, null, 0, 200)
+        conn.controlTransfer(0x40, 0x9A, 0x1312, ch340Factor, null, 0, 200)
+        conn.controlTransfer(0x40, 0xA4, 0x009F.inv() and 0xFFFF, 0, null, 0, 200)
+      }
+    }
+
+    // Standard USB CDC-ACM 8N1 SET_LINE_CODING + SET_CONTROL_LINE_STATE (DTR+RTS)
+    // Used by VXDIAG VCX Nano (STM32 VCP 0x0483:0x5740) and standard CDC OBD adapters.
+    val lineCoding = byteArrayOf(
+      baudLe[0], baudLe[1], baudLe[2], baudLe[3],
+      0x00, // 1 stop bit
+      0x00, // No parity
+      0x08, // 8 data bits
+    )
+    for (targetIf in controlTargets) {
+      conn.controlTransfer(0x21, 0x20, 0, targetIf, lineCoding, lineCoding.size, 200)
+      conn.controlTransfer(0x21, 0x22, 0x0003, targetIf, null, 0, 200)
+    }
+  }
+
+  private fun openUsbBulkSerial(
+    context: Context,
+    target: ConnectedHardwareDevice,
+    baudRate: Int = verifiedBaudByPath[target.addressOrPath] ?: 115200,
+  ): Result<Pair<UsbDevice, UsbSerialHandle>> {
     val usbManager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
       ?: return Result.failure(IllegalStateException("USB host service unavailable"))
     val usbDev = usbManager.deviceList.values.firstOrNull { dev ->
@@ -299,17 +364,25 @@ object DeviceManager {
     val conn = usbManager.openDevice(usbDev)
       ?: return Result.failure(IOException("Unable to open USB device ${usbDev.deviceName}"))
 
+    var cdcControlInterfaceIdx: Int? = null
     var cdcControlInterfaceId = 0
     for (idx in 0 until usbDev.interfaceCount) {
       val candidateIface = usbDev.getInterface(idx)
       if (candidateIface.interfaceClass == UsbConstants.USB_CLASS_COMM) {
-        cdcControlInterfaceId = candidateIface.id
-        conn.claimInterface(candidateIface, true)
+        if (conn.claimInterface(candidateIface, true)) {
+          cdcControlInterfaceIdx = idx
+          cdcControlInterfaceId = candidateIface.id
+        }
         break
       }
     }
 
-    for (ifaceIdx in 0 until usbDev.interfaceCount) {
+    // Prefer USB CDC-DATA interface on composite STM32 VCP / VXDIAG VCX Nano adapters first.
+    val orderedIndices = (0 until usbDev.interfaceCount).sortedByDescending { idx ->
+      if (usbDev.getInterface(idx).interfaceClass == UsbConstants.USB_CLASS_CDC_DATA) 1 else 0
+    }
+
+    for (ifaceIdx in orderedIndices) {
       val iface = usbDev.getInterface(ifaceIdx)
       var inEp: UsbEndpoint? = null
       var outEp: UsbEndpoint? = null
@@ -320,47 +393,25 @@ object DeviceManager {
         }
       }
       if (inEp != null && outEp != null && conn.claimInterface(iface, true)) {
-        when (usbDev.vendorId) {
-          0x0403 -> {
-            // FTDI reset, 115200 bps divisor (0x001A), DTR + RTS
-            conn.controlTransfer(0x40, 0x00, 0x00, 0, null, 0, 200)
-            conn.controlTransfer(0x40, 0x03, 0x001A, 0, null, 0, 200)
-            conn.controlTransfer(0x40, 0x01, 0x0303, 0, null, 0, 200)
-          }
-          0x10C4 -> {
-            // Silicon Labs CP210x IFC_ENABLE + 115200 baud + DTR/RTS
-            conn.controlTransfer(0x41, 0x00, 0x0001, iface.id, null, 0, 200)
-            val baudLe = byteArrayOf(0x00, 0xC2.toByte(), 0x01, 0x00)
-            conn.controlTransfer(0x41, 0x1E, 0, iface.id, baudLe, baudLe.size, 200)
-            conn.controlTransfer(0x41, 0x07, 0x0303, iface.id, null, 0, 200)
-          }
-          0x1A86 -> {
-            // WCH CH340/CH341 init + 115200 baud + DTR/RTS
-            conn.controlTransfer(0x40, 0xA1, 0, 0, null, 0, 200)
-            conn.controlTransfer(0x40, 0x9A, 0x1312, 0xCC03, null, 0, 200)
-            conn.controlTransfer(0x40, 0xA4, 0x009F.inv() and 0xFFFF, 0, null, 0, 200)
-          }
-        }
-
-        // Standard USB CDC-ACM 115200 8N1 SET_LINE_CODING + SET_CONTROL_LINE_STATE (DTR+RTS)
-        // Used by VXDIAG VCX Nano (STM32 VCP 0x0483:0x5740) and standard CDC OBD adapters.
-        val lineCoding115200 = byteArrayOf(
-          0x00, 0xC2.toByte(), 0x01, 0x00, // 115200 bps LE
-          0x00, // 1 stop bit
-          0x00, // No parity
-          0x08, // 8 data bits
-        )
         val controlTargets = listOf(cdcControlInterfaceId, iface.id).distinct()
-        for (targetIf in controlTargets) {
-          conn.controlTransfer(0x21, 0x20, 0, targetIf, lineCoding115200, lineCoding115200.size, 200)
-          conn.controlTransfer(0x21, 0x22, 0x0003, targetIf, null, 0, 200)
-        }
+        applyUsbLineCoding(conn, usbDev.vendorId, controlTargets, iface.id, baudRate)
+        runCatching { Thread.sleep(60) }
 
-        // Drain any stale USB RX bytes
-        val flushBuf = ByteArray(256)
-        conn.bulkTransfer(inEp, flushBuf, flushBuf.size, 60)
-        return Result.success(usbDev to UsbSerialHandle(conn, ifaceIdx, inEp, outEp))
+        val handle = UsbSerialHandle(
+          connection = conn,
+          interfaceIndex = ifaceIdx,
+          cdcControlInterfaceIndex = cdcControlInterfaceIdx,
+          vendorId = usbDev.vendorId,
+          controlTargets = controlTargets,
+          inEndpoint = inEp,
+          outEndpoint = outEp,
+        )
+        drainUsbRx(handle)
+        return Result.success(usbDev to handle)
       }
+    }
+    if (cdcControlInterfaceIdx != null) {
+      runCatching { conn.releaseInterface(usbDev.getInterface(cdcControlInterfaceIdx)) }
     }
     conn.close()
     return Result.failure(IOException("No bulk IN/OUT endpoints found on ${usbDev.deviceName}"))
@@ -404,23 +455,54 @@ object DeviceManager {
     }
 
     if (device.type == DeviceConnectionType.USB) {
-      val handleRes = openUsbBulkSerial(context, device)
+      val isObdx = ObdxProtocol.isObdxProVtMatch(device.name, device.vendorId, device.productId, device.addressOrPath)
+      val isVcxNano = !isObdx && ObdxProtocol.isVcxNanoMatch(device.name, device.vendorId, device.productId, device.addressOrPath)
+      val cachedBaud = verifiedBaudByPath[device.addressOrPath]
+      val baudsToTry = buildList {
+        if (cachedBaud != null) add(cachedBaud)
+        addAll(ObdxProtocol.recommendedBaudRates(isVcxNano = isVcxNano, isObdx = isObdx))
+      }.distinct()
+
+      val handleRes = openUsbBulkSerial(context, device, baudsToTry.first())
       if (handleRes.isFailure) {
         return@withContext Result.failure(handleRes.exceptionOrNull() ?: IOException("USB handshake failed"))
       }
       val (usbDev, handle) = handleRes.getOrThrow()
       try {
-        val atz = sendUsbObdCommand(handle, "ATZ", 700)
-        val ate0 = sendUsbObdCommand(handle, "ATE0", 400)
-        val ati = sendUsbObdCommand(handle, "ATI", 500)
-        val stix = sendUsbObdCommand(handle, "STIX", 400)
-        val combined = listOf(atz, ate0, ati, stix)
-        if (!combined.any { ObdxProtocol.isValidAdapterHandshakeResponse(it) }) {
-          return@withContext Result.failure(
-            IllegalStateException("USB port opened but OBDX/ELM AT handshake failed on ${device.name}")
-          )
+        val initCmds = ObdxProtocol.buildAtInitCommands(includeStix = !isVcxNano, spacesEnabled = true)
+        for ((idx, baud) in baudsToTry.withIndex()) {
+          if (idx > 0) {
+            applyUsbLineCoding(
+              conn = handle.connection,
+              vendorId = handle.vendorId,
+              controlTargets = handle.controlTargets,
+              dataInterfaceId = usbDev.getInterface(handle.interfaceIndex).id,
+              baudRate = baud,
+            )
+            runCatching { Thread.sleep(60) }
+            drainUsbRx(handle)
+          }
+          // Wake AT interpreter with a bare CR before issuing ATZ
+          sendUsbObdCommand(handle, "", ObdxProtocol.commandTimeoutMs("", isBluetooth = false))
+          val replies = linkedMapOf<String, String>()
+          for (cmd in initCmds) {
+            replies[cmd] = sendUsbObdCommand(handle, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false))
+          }
+          if (replies.values.any { ObdxProtocol.isValidAdapterHandshakeResponse(it) }) {
+            verifiedBaudByPath[device.addressOrPath] = baud
+            val banner = ObdxProtocol.extractFirmwareBanner(
+              replies["STIX"].orEmpty(),
+              replies["AT@1"].orEmpty(),
+              replies["ATI"].orEmpty(),
+              replies["ATZ"].orEmpty(),
+              replies["ATE0"].orEmpty(),
+            )
+            return@withContext Result.success("$banner @ $baud bps")
+          }
         }
-        return@withContext Result.success(ObdxProtocol.extractFirmwareBanner(stix, ati, atz, ate0))
+        return@withContext Result.failure(
+          IllegalStateException("USB port opened (${baudsToTry.joinToString("/")} bps) but AT handshake failed on ${device.name}")
+        )
       } finally {
         handle.close(usbDev)
       }
@@ -600,7 +682,7 @@ object DeviceManager {
       try {
         emit(FlashProgress(0.12f, safeStart, safeLen, "Initializing ${ecmProfile.shortTag} link on USB OTG (${usbDev.deviceName})...") to null)
         val initReplies = initCmds.map { cmd ->
-          sendUsbObdCommand(handle, cmd, if (cmd == "ATZ") 700 else 420)
+          sendUsbObdCommand(handle, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false))
         }
         if (!ObdxProtocol.hasAnyLiveWireResponse(initReplies)) {
           emit(
@@ -676,7 +758,7 @@ object DeviceManager {
 
         emit(FlashProgress(0.18f, safeStart, safeLen, "Initializing ${ecmProfile.shortTag} handshake over Bluetooth...") to null)
         val initReplies = initCmds.map { cmd ->
-          sendBtObdCommand(socket, cmd, if (cmd == "ATZ") 850 else 450)
+          sendBtObdCommand(socket, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = true))
         }
         if (!ObdxProtocol.hasAnyLiveWireResponse(initReplies)) {
           emit(
@@ -781,7 +863,9 @@ object DeviceManager {
       transportLabel: String,
       emitStep: suspend (FlashProgress) -> Unit,
     ): FlashProgress? {
-      val initReplies = initCmds.map { cmd -> sendCmd(cmd, if (cmd == "ATZ") 750 else 420) }
+      val initReplies = initCmds.map { cmd ->
+        sendCmd(cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = device.type == DeviceConnectionType.BLUETOOTH))
+      }
       if (!ObdxProtocol.hasAnyLiveWireResponse(initReplies)) {
         return FlashProgress(0f, safeStart, total, "No wire response from ${device.name} ($transportLabel). Verify power and vehicle ignition.", isComplete = true, isError = true)
       }
@@ -928,26 +1012,54 @@ object DeviceManager {
     }
   }.flowOn(Dispatchers.IO)
 
+  private fun drainUsbRx(handle: UsbSerialHandle) {
+    val flushBuf = ByteArray(512)
+    repeat(3) {
+      val n = handle.connection.bulkTransfer(handle.inEndpoint, flushBuf, flushBuf.size, 30)
+      if (n <= 0) return
+    }
+  }
+
   private fun sendUsbObdCommand(
     handle: UsbSerialHandle,
     command: String,
-    readTimeoutMs: Int = 650,
+    readTimeoutMs: Int = ObdxProtocol.commandTimeoutMs(command, isBluetooth = false),
   ): String {
-    val cmdBytes = (command.trim() + "\r").toByteArray(StandardCharsets.US_ASCII)
+    drainUsbRx(handle)
+    val cmdBytes = ObdxProtocol.formatAtCommandFrame(command)
     val tx = handle.connection.bulkTransfer(handle.outEndpoint, cmdBytes, cmdBytes.size, 450)
     if (tx < 0) return ""
+
+    val isReset = command.trim().equals("ATZ", ignoreCase = true) || command.trim().equals("ATD", ignoreCase = true)
     val sb = StringBuilder()
     val rx = ByteArray(512)
     val startMs = System.currentTimeMillis()
+    var lastDataMs = startMs
+    var sawPrompt = false
+
     while (System.currentTimeMillis() - startMs < readTimeoutMs) {
-      val n = handle.connection.bulkTransfer(handle.inEndpoint, rx, rx.size, 140)
+      val n = handle.connection.bulkTransfer(handle.inEndpoint, rx, rx.size, 120)
       if (n > 0) {
-        val chunk = String(rx, 0, n, StandardCharsets.US_ASCII)
-        sb.append(chunk)
-        if (chunk.contains('>')) break
+        val cleanedBytes = ObdxProtocol.stripFtdiModemStatus(rx, n, handle.vendorId)
+        if (cleanedBytes.isNotEmpty()) {
+          val chunk = String(cleanedBytes, StandardCharsets.US_ASCII)
+          sb.append(chunk)
+          lastDataMs = System.currentTimeMillis()
+          if (chunk.contains('>')) {
+            sawPrompt = true
+            break
+          }
+        }
       } else if (sb.isNotEmpty()) {
-        break
+        // Wait longer without breaking early on ATZ/VCX Nano resets before '>' prompt arrives.
+        val idleMs = System.currentTimeMillis() - lastDataMs
+        val maxIdle = if (isReset) 700L else 450L
+        if (idleMs >= maxIdle) break
       }
+    }
+    if (isReset) {
+      runCatching { Thread.sleep(if (sawPrompt) 120L else 220L) }
+      drainUsbRx(handle)
     }
     return sb.toString().replace("\r", "\n").trim()
   }
@@ -1012,7 +1124,7 @@ object DeviceManager {
       if (handleRes.isSuccess) {
         val (usbDev, handle) = handleRes.getOrThrow()
         usbClose = { handle.close(usbDev) }
-        runCommand = { cmd -> sendUsbObdCommand(handle, cmd) }
+        runCommand = { cmd -> sendUsbObdCommand(handle, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false)) }
       } else {
         connectionError = handleRes.exceptionOrNull()?.message ?: "USB OTG OBD connection failed"
         runCommand = null
@@ -1053,8 +1165,10 @@ object DeviceManager {
     try {
       val frames = mutableListOf<String>()
       val rawWireReplies = mutableListOf<String>()
-      onStage("Initializing OBDX Pro VT / ELM327 CAN bus (${device.name})...")
-      listOf("ATZ", "ATI", "ATE0", "ATS0", "ATH1", "ATSP0").forEach { cmd ->
+      val isVcxNano = ObdxProtocol.isVcxNanoMatch(device.name, device.vendorId, device.productId, device.addressOrPath)
+      val diagInitCmds = ObdxProtocol.buildObdDiagnosticInitCommands(isVcxNano = isVcxNano)
+      onStage("Initializing ${if (isVcxNano) "VXDIAG VCX Nano" else "OBDX Pro VT / ELM327"} CAN bus (${device.name})...")
+      diagInitCmds.forEach { cmd ->
         val resp = runCommand(cmd)
         rawWireReplies.add(resp)
         frames.add("TX> $cmd -> RX< ${resp.ifBlank { "<TIMEOUT>" }}")
@@ -1167,7 +1281,7 @@ object DeviceManager {
       if (handleRes.isSuccess) {
         val (usbDev, handle) = handleRes.getOrThrow()
         usbClose = { handle.close(usbDev) }
-        runCommand = { cmd -> sendUsbObdCommand(handle, cmd, 900) }
+        runCommand = { cmd -> sendUsbObdCommand(handle, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false)) }
       } else {
         connectionError = handleRes.exceptionOrNull()?.message ?: "USB OTG OBD connection failed"
         runCommand = null
@@ -1205,12 +1319,12 @@ object DeviceManager {
 
     try {
       onStage("Initializing CAN / OBD link for DTC Reset...")
-      val echo = runCommand("ATE0")
+      val initReplies = listOf("ATE0", "ATL0", "ATS1", "ATH1", "ATSP0").map { cmd -> runCommand(cmd) }
       onStage("Sending SAE J1979 Mode 04 & UDS 0x14FFFFFF ClearDTC...")
       val r04 = runCommand("04")
       val r14 = runCommand("14FFFFFF")
       val combinedRaw = "TX> 04 -> RX< ${r04.ifBlank { "<TIMEOUT>" }} | TX> 14FFFFFF -> RX< ${r14.ifBlank { "<TIMEOUT>" }}"
-      if (!ObdxProtocol.hasAnyLiveWireResponse(listOf(echo, r04, r14))) {
+      if (!ObdxProtocol.hasAnyLiveWireResponse(initReplies + listOf(r04, r14))) {
         return@withContext ObdClearResult(
           success = false,
           clearedCount = 0,

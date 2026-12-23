@@ -480,5 +480,70 @@ class SharedEnginesTest {
     assertTrue("Resolved table rows must be >= 1", resolvedTable.rows >= 1)
     assertTrue("Resolved table cols must be >= 1", resolvedTable.cols >= 1)
   }
+
+  @Test
+  fun `ObdxProtocol USB VCX Nano AT framing, init sequences, timeouts, echo filter, and FTDI stripping work accurately`() {
+    // Strict single CR termination (strips \r and \n to avoid double-execution on STM32 VCP)
+    assertArrayEquals("ATZ\r".toByteArray(Charsets.US_ASCII), ObdxProtocol.formatAtCommandFrame("ATZ\r\n"))
+    assertArrayEquals("ATI\r".toByteArray(Charsets.US_ASCII), ObdxProtocol.formatAtCommandFrame("  ATI\n"))
+    assertArrayEquals("\r".toByteArray(Charsets.US_ASCII), ObdxProtocol.formatAtCommandFrame(""))
+
+    // Baud search order for VCX Nano vs OBDX vs generic
+    assertEquals(listOf(115200, 38400, 9600, 500000), ObdxProtocol.recommendedBaudRates(isVcxNano = true, isObdx = false))
+    assertEquals(listOf(115200, 500000, 38400), ObdxProtocol.recommendedBaudRates(isVcxNano = false, isObdx = true))
+    assertEquals(listOf(115200, 38400, 9600), ObdxProtocol.recommendedBaudRates(isVcxNano = false, isObdx = false))
+
+    // Timeouts allow STM32 VCP / VCX Nano resets to complete
+    assertTrue(ObdxProtocol.commandTimeoutMs("ATZ", isBluetooth = false) >= 1500)
+    assertTrue(ObdxProtocol.commandTimeoutMs("ATZ", isBluetooth = true) > ObdxProtocol.commandTimeoutMs("ATZ", isBluetooth = false))
+    assertTrue(ObdxProtocol.commandTimeoutMs("ATSP0") >= 900)
+    assertTrue(ObdxProtocol.commandTimeoutMs("04") >= 1200)
+
+    // VCX Nano AT init omits STN-only STIX
+    val vcxInit = ObdxProtocol.buildAtInitCommands(includeStix = false, spacesEnabled = true)
+    assertEquals(listOf("ATZ", "ATE0", "ATL0", "ATS1", "ATI", "AT@1"), vcxInit)
+    assertFalse(vcxInit.contains("STIX"))
+
+    val obdxInit = ObdxProtocol.buildAtInitCommands(includeStix = true, spacesEnabled = false)
+    assertTrue(obdxInit.contains("ATS0"))
+    assertTrue(obdxInit.contains("STIX"))
+
+    // Diagnostic init sequence keeps ATS1/ATH1/ATAT1/ATSP0 and includes AT@1 for VCX Nano
+    val vcxDiagInit = ObdxProtocol.buildObdDiagnosticInitCommands(isVcxNano = true)
+    assertTrue(vcxDiagInit.containsAll(listOf("ATZ", "ATE0", "ATL0", "ATS1", "ATH1", "ATAT1", "ATSP0", "ATI", "AT@1")))
+    val genericDiagInit = ObdxProtocol.buildObdDiagnosticInitCommands(isVcxNano = false)
+    assertFalse(genericDiagInit.contains("AT@1"))
+
+    // Firmware banner strips AT command echoes cleanly
+    val banner = ObdxProtocol.extractFirmwareBanner("ATL0", "ATS1", "ATH1", "ATAT1", "ATSP0", "ELM327 v2.1", "OK", "?", ">")
+    assertEquals("ELM327 v2.1", banner)
+
+    // EcmFlashProtocol includes ATL0 and ATAT1
+    val ecmInit = EcmFlashProtocol.buildSessionInitCommands(EcmTargetProfile.AUTO_UDS, enableVpw4x = false)
+    assertTrue(ecmInit.contains("ATL0"))
+    assertTrue(ecmInit.contains("ATAT1"))
+
+    // FTDI modem status header stripping (only for 0x0403, leaves STM32 VCP 0x0483 untouched)
+    val ftdiPacket = ByteArray(68)
+    ftdiPacket[0] = 0x31
+    ftdiPacket[1] = 0x60
+    ftdiPacket[2] = 'O'.code.toByte()
+    ftdiPacket[3] = 'K'.code.toByte()
+    // Byte 64..65 = second packet's 2-byte status header
+    ftdiPacket[64] = 0x31
+    ftdiPacket[65] = 0x60
+    ftdiPacket[66] = '\r'.code.toByte()
+    ftdiPacket[67] = '>'.code.toByte()
+    val strippedFtdi = ObdxProtocol.stripFtdiModemStatus(ftdiPacket, ftdiPacket.size, vendorId = 0x0403)
+    assertEquals(64, strippedFtdi.size)
+    assertEquals('O'.code.toByte(), strippedFtdi[0])
+    assertEquals('K'.code.toByte(), strippedFtdi[1])
+    assertEquals('\r'.code.toByte(), strippedFtdi[62])
+    assertEquals('>'.code.toByte(), strippedFtdi[63])
+    assertEquals(0, ObdxProtocol.stripFtdiModemStatus(byteArrayOf(0x31, 0x60), 2, vendorId = 0x0403).size)
+
+    val stm32Raw = "OK\r>".toByteArray(Charsets.US_ASCII)
+    assertArrayEquals(stm32Raw, ObdxProtocol.stripFtdiModemStatus(stm32Raw, stm32Raw.size, vendorId = 0x0483))
+  }
 }
 

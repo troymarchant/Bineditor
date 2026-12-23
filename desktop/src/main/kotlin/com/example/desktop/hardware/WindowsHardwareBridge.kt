@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Direct SAE J2534-1 v04.04 C DLL binding for native 64-bit vendor PassThru libraries.
@@ -60,6 +61,8 @@ data class WindowsHardwareFilterState(
  * 3. Windows Bluetooth registry & RFCOMM/SPP enumeration + inquiry discovery
  */
 object WindowsHardwareBridge : HardwareTransport {
+
+  private val verifiedBaudByPort = ConcurrentHashMap<String, Int>()
 
   private fun isWindowsOs(): Boolean {
     return System.getProperty("os.name").orEmpty().contains("Windows", ignoreCase = true)
@@ -293,18 +296,33 @@ object WindowsHardwareBridge : HardwareTransport {
     if (device.type == DeviceConnectionType.COM_SERIAL ||
       (device.type == DeviceConnectionType.BLUETOOTH && device.addressOrPath.startsWith("COM", ignoreCase = true))
     ) {
-      val baudsToTry = if (device.supportsVpw4x) listOf(115200, 500000) else listOf(115200, 38400)
+      val isObdx = ObdxProtocol.isObdxProVtMatch(device.name, device.vendorId, device.productId, device.addressOrPath)
+      val isVcxNano = !isObdx && ObdxProtocol.isVcxNanoMatch(device.name, device.vendorId, device.productId, device.addressOrPath)
+      val cachedBaud = verifiedBaudByPort[device.addressOrPath]
+      val baudsToTry = buildList {
+        if (cachedBaud != null) add(cachedBaud)
+        addAll(ObdxProtocol.recommendedBaudRates(isVcxNano = isVcxNano, isObdx = isObdx))
+      }.distinct()
+      val initCmds = ObdxProtocol.buildAtInitCommands(includeStix = !isVcxNano, spacesEnabled = true)
       var lastErr = "No AT response on ${device.addressOrPath}"
       for (baud in baudsToTry) {
         val port = openConfiguredComPort(device.addressOrPath, baud) ?: continue
         try {
-          val atz = sendSerialObdCommand(port, "ATZ", 700)
-          val ate0 = sendSerialObdCommand(port, "ATE0", 400)
-          val ati = sendSerialObdCommand(port, "ATI", 500)
-          val stix = sendSerialObdCommand(port, "STIX", 400)
-          val replies = listOf(atz, ate0, ati, stix)
-          if (replies.any { ObdxProtocol.isValidAdapterHandshakeResponse(it) }) {
-            val banner = ObdxProtocol.extractFirmwareBanner(stix, ati, atz, ate0)
+          // Wake AT interpreter with a bare CR before issuing ATZ
+          sendSerialObdCommand(port, "", ObdxProtocol.commandTimeoutMs("", isBluetooth = false))
+          val replies = linkedMapOf<String, String>()
+          for (cmd in initCmds) {
+            replies[cmd] = sendSerialObdCommand(port, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false))
+          }
+          if (replies.values.any { ObdxProtocol.isValidAdapterHandshakeResponse(it) }) {
+            verifiedBaudByPort[device.addressOrPath] = baud
+            val banner = ObdxProtocol.extractFirmwareBanner(
+              replies["STIX"].orEmpty(),
+              replies["AT@1"].orEmpty(),
+              replies["ATI"].orEmpty(),
+              replies["ATZ"].orEmpty(),
+              replies["ATE0"].orEmpty(),
+            )
             return@withContext Result.success("$banner @ $baud bps")
           }
         } catch (e: Exception) {
@@ -426,7 +444,7 @@ object WindowsHardwareBridge : HardwareTransport {
     }
 
     if (device.type == DeviceConnectionType.COM_SERIAL || (device.type == DeviceConnectionType.BLUETOOTH && device.addressOrPath.startsWith("COM", ignoreCase = true))) {
-      val port = openConfiguredComPort(device.addressOrPath, 115200)
+      val port = openConfiguredComPort(device.addressOrPath, verifiedBaudByPort[device.addressOrPath] ?: 115200)
       if (port == null) {
         emit(FlashProgress(0f, startAddress, safeSize, "Failed to open Windows COM port ${device.addressOrPath}", isComplete = true, isError = true) to null)
         return@flow
@@ -434,7 +452,7 @@ object WindowsHardwareBridge : HardwareTransport {
       try {
         emit(FlashProgress(0.12f, startAddress, safeSize, "Initializing ${ecmProfile.shortTag} ECM link on ${device.addressOrPath}...") to null)
         val initCmds = EcmFlashProtocol.buildSessionInitCommands(ecmProfile, enableVpw4x && device.supportsVpw4x)
-        val initReplies = initCmds.map { cmd -> sendSerialObdCommand(port, cmd, if (cmd == "ATZ") 700 else 420) }
+        val initReplies = initCmds.map { cmd -> sendSerialObdCommand(port, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false)) }
         if (!ObdxProtocol.hasAnyLiveWireResponse(initReplies)) {
           emit(
             FlashProgress(
@@ -528,7 +546,7 @@ object WindowsHardwareBridge : HardwareTransport {
     val effectiveBlock = minOf(device.maxBlockBytes, maxBlockSize, 128).coerceIn(32, 128)
 
     if (device.type == DeviceConnectionType.COM_SERIAL || (device.type == DeviceConnectionType.BLUETOOTH && device.addressOrPath.startsWith("COM", ignoreCase = true))) {
-      val port = openConfiguredComPort(device.addressOrPath, 115200)
+      val port = openConfiguredComPort(device.addressOrPath, verifiedBaudByPort[device.addressOrPath] ?: 115200)
       if (port == null) {
         emit(FlashProgress(0f, startAddress, total, "Failed to open Windows COM port ${device.addressOrPath}", isComplete = true, isError = true))
         return@flow
@@ -536,7 +554,7 @@ object WindowsHardwareBridge : HardwareTransport {
       try {
         emit(FlashProgress(0.10f, startAddress, total, "Initializing ${ecmProfile.shortTag} ECM Write session on ${device.addressOrPath}..."))
         val initCmds = EcmFlashProtocol.buildSessionInitCommands(ecmProfile, enableVpw4x && device.supportsVpw4x)
-        val initReplies = initCmds.map { cmd -> sendSerialObdCommand(port, cmd, if (cmd == "ATZ") 700 else 420) }
+        val initReplies = initCmds.map { cmd -> sendSerialObdCommand(port, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false)) }
         if (!ObdxProtocol.hasAnyLiveWireResponse(initReplies)) {
           emit(FlashProgress(0f, startAddress, total, "No AT handshake response on COM ${device.addressOrPath}.", isComplete = true, isError = true))
           return@flow
@@ -599,7 +617,11 @@ object WindowsHardwareBridge : HardwareTransport {
     emit(FlashProgress(0f, startAddress, total, "No writable live Windows COM port mapped for ${device.name}. Verify Device Manager COM assignment.", isComplete = true, isError = true))
   }.flowOn(Dispatchers.IO)
 
-  private fun sendSerialObdCommand(port: SerialPort, cmd: String, timeoutMs: Int = 650): String {
+  private fun sendSerialObdCommand(
+    port: SerialPort,
+    cmd: String,
+    timeoutMs: Int = ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false),
+  ): String {
     val os = port.outputStream
     val ins = port.inputStream
     // Drain stale bytes before issuing next AT/OBD frame
@@ -607,11 +629,14 @@ object WindowsHardwareBridge : HardwareTransport {
       val stale = ins.available()
       if (stale > 0) ins.read(ByteArray(minOf(stale, 512)))
     }
-    os.write((cmd.trim() + "\r").toByteArray(Charsets.US_ASCII))
+    os.write(ObdxProtocol.formatAtCommandFrame(cmd))
     os.flush()
+    val isReset = cmd.trim().equals("ATZ", ignoreCase = true) || cmd.trim().equals("ATD", ignoreCase = true)
     val sb = StringBuilder()
     val buf = ByteArray(512)
     val startMs = System.currentTimeMillis()
+    var lastDataMs = startMs
+    var sawPrompt = false
     while (System.currentTimeMillis() - startMs < timeoutMs) {
       val avail = runCatching { ins.available() }.getOrDefault(0)
       if (avail > 0) {
@@ -619,11 +644,26 @@ object WindowsHardwareBridge : HardwareTransport {
         if (n > 0) {
           val chunk = String(buf, 0, n, Charsets.US_ASCII)
           sb.append(chunk)
-          if (chunk.contains('>')) break
+          lastDataMs = System.currentTimeMillis()
+          if (chunk.contains('>')) {
+            sawPrompt = true
+            break
+          }
         }
       } else {
         Thread.sleep(20)
-        if (sb.isNotEmpty() && (System.currentTimeMillis() - startMs > 180)) break
+        if (sb.isNotEmpty()) {
+          val idleMs = System.currentTimeMillis() - lastDataMs
+          val maxIdle = if (isReset) 700L else 450L
+          if (idleMs >= maxIdle) break
+        }
+      }
+    }
+    if (isReset) {
+      runCatching { Thread.sleep(if (sawPrompt) 120L else 220L) }
+      runCatching {
+        val stale = ins.available()
+        if (stale > 0) ins.read(ByteArray(minOf(stale, 512)))
       }
     }
     return sb.toString().replace("\r", "\n").trim()
@@ -649,7 +689,7 @@ object WindowsHardwareBridge : HardwareTransport {
     if (device.type == DeviceConnectionType.COM_SERIAL ||
       (device.type == DeviceConnectionType.BLUETOOTH && device.addressOrPath.startsWith("COM", ignoreCase = true))
     ) {
-      val port = openConfiguredComPort(device.addressOrPath, 115200)
+      val port = openConfiguredComPort(device.addressOrPath, verifiedBaudByPort[device.addressOrPath] ?: 115200)
       if (port == null) {
         val msg = "Failed to open Windows COM port ${device.addressOrPath} (${device.name})."
         onStage(msg)
@@ -665,9 +705,10 @@ object WindowsHardwareBridge : HardwareTransport {
       try {
         val frames = mutableListOf<String>()
         val rawReplies = mutableListOf<String>()
-        onStage("Initializing OBDX Pro VT / ELM327 COM channel (${device.addressOrPath})...")
-        listOf("ATZ", "ATI", "ATE0", "ATS0", "ATH1", "ATSP0").forEach { cmd ->
-          val r = sendSerialObdCommand(port, cmd)
+        val isVcxNano = ObdxProtocol.isVcxNanoMatch(device.name, device.vendorId, device.productId, device.addressOrPath)
+        onStage("Initializing ${if (isVcxNano) "VXDIAG VCX Nano" else "OBDX Pro VT / ELM327"} COM channel (${device.addressOrPath})...")
+        ObdxProtocol.buildObdDiagnosticInitCommands(isVcxNano = isVcxNano).forEach { cmd ->
+          val r = sendSerialObdCommand(port, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false))
           rawReplies.add(r)
           frames.add("TX> $cmd -> RX< ${r.ifBlank { "<TIMEOUT>" }}")
         }
@@ -765,7 +806,7 @@ object WindowsHardwareBridge : HardwareTransport {
     if (device.type == DeviceConnectionType.COM_SERIAL ||
       (device.type == DeviceConnectionType.BLUETOOTH && device.addressOrPath.startsWith("COM", ignoreCase = true))
     ) {
-      val port = openConfiguredComPort(device.addressOrPath, 115200)
+      val port = openConfiguredComPort(device.addressOrPath, verifiedBaudByPort[device.addressOrPath] ?: 115200)
       if (port == null) {
         val msg = "Failed to open Windows COM port ${device.addressOrPath} (${device.name})."
         onStage(msg)
@@ -778,11 +819,13 @@ object WindowsHardwareBridge : HardwareTransport {
       }
       try {
         onStage("Sending SAE J1979 Mode 04 & UDS 0x14FFFFFF over ${device.addressOrPath}...")
-        val echo = sendSerialObdCommand(port, "ATE0")
-        val r04 = sendSerialObdCommand(port, "04", 900)
-        val r14 = sendSerialObdCommand(port, "14FFFFFF", 900)
+        val initReplies = listOf("ATE0", "ATL0", "ATS1", "ATH1", "ATSP0").map { cmd ->
+          sendSerialObdCommand(port, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false))
+        }
+        val r04 = sendSerialObdCommand(port, "04", ObdxProtocol.commandTimeoutMs("04", isBluetooth = false))
+        val r14 = sendSerialObdCommand(port, "14FFFFFF", ObdxProtocol.commandTimeoutMs("14FFFFFF", isBluetooth = false))
         val raw = "TX> 04 -> RX< ${r04.ifBlank { "<TIMEOUT>" }} | TX> 14FFFFFF -> RX< ${r14.ifBlank { "<TIMEOUT>" }}"
-        if (!ObdxProtocol.hasAnyLiveWireResponse(listOf(echo, r04, r14))) {
+        if (!ObdxProtocol.hasAnyLiveWireResponse(initReplies + listOf(r04, r14))) {
           return@withContext ObdClearResult(
             success = false,
             clearedCount = 0,
