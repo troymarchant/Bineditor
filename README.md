@@ -1,11 +1,11 @@
-# HexBin v32.0 — Android & Windows 10/11 ECU & Binary Workstation
+# HexBin v34.0 — Android & Windows 10/11 ECU & Binary Workstation
 
 HexBin is a cross-platform Kotlin & Jetpack Compose suite for inspecting, editing, diffing, checksum-repairing, and diagnosing `.bin` firmware dumps and ECU calibration files across **Android** (`:app`) and **Windows 10/11 x64 PC** (`:desktop`), backed by a shared pure-JVM engine (`:shared`).
 
 ## Project Structure
 
 - **`:shared`** — Binary parser, unified indexed Maps & Tables engine (`MapTableIndexEngine`), Hex & String structure detector (ASCII / UTF-8 / UTF-16LE / magic headers), CRC32/ECU checksum engines, 2D calibration table math, WinOLS map detector, TunerPro XDF parser, Universal Exporter (`.bin`, `.hex`, `.s19`, `.json`, `.csv`, `.c`, `.txt`), VXDIAG VCX Nano primary protocol helpers (`ObdxProtocol`), and OBD Mode 01–0A / UDS fault & I/M Readiness engine.
-- **`:app`** — Android Jetpack Compose application (`com.aistudio.bineditor.zqmvxr`) with Material 3 Light/Dark theming, numbered **Maps & Tables Index** opening any map/table in a floating window on top (`Table Grid` / `2D Curve` / `3D Surface`), side-by-side & Split Hex/String `.bin` viewer, **VXDIAG VCX Nano** primary USB OTG AT handling, OBD Readiness circular dashboard, R8 release obfuscation + startup DEX optimization, Google Play Billing Pro unlock, Cloud Firestore sync, and 1-tap Windows package exporter.
+- **`:app`** — Android Jetpack Compose application (`com.aistudio.bineditor.zqmvxr`) with Material 3 Light/Dark theming, numbered **Maps & Tables Index** opening any map/table in a floating window on top (`Table Grid` / `2D Curve` / `3D Surface`), side-by-side & Split Hex/String `.bin` viewer, **VXDIAG VCX Nano** primary USB OTG AT handling, OBD Readiness circular dashboard, R8 release obfuscation + startup DEX optimization + `SYMBOL_TABLE` native debug metadata, Google Play Billing Pro unlock, Cloud Firestore sync, and 1-tap Windows package exporter.
 - **`:desktop`** — Windows 10/11 Compose Multiplatform workstation featuring:
   - Numbered **Maps & Tables Index** opening any map or table in a separate **always-on-top OS window** (`alwaysOnTop = true`) alongside separate full-screen OS windows (`WindowPlacement.Fullscreen`) for workspace tabs
   - 3-column layout with persistent window geometry & settings (`%APPDATA%\HexBin\workspace.properties`)

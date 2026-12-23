@@ -121,7 +121,7 @@ data class DesktopWorkstationState(
   val canRedo: Boolean = false,
   val recentFiles: List<String> = emptyList(),
   val isDarkTheme: Boolean = true,
-  val statusMessage: String = "HexBin v32.0 Windows Workstation ready",
+  val statusMessage: String = "HexBin v34.0 Windows Workstation ready",
   val centerTab: DesktopCenterTab = DesktopCenterTab.OVERVIEW,
   val openTabWindows: Set<DesktopCenterTab> = emptySet(),
   val isPopout3DOpen: Boolean = false,

@@ -1,5 +1,35 @@
 # HexBin Release Notes
 
+## Version 34.0 (Build 34) — December 23, 2026
+
+**Package:** `com.aistudio.bineditor.zqmvxr`
+
+### Highlights
+- **Google Play Native Debug Symbol Tables:**
+  - Enabled `ndk { debugSymbolLevel = "SYMBOL_TABLE" }` in Android release builds so native symbol tables are extracted automatically during App Bundle builds for Android vitals crash symbolication.
+- **Cross-Platform Version Alignment (`34.0` / `34.0.0`):**
+  - Aligned Windows Desktop installer packaging (`34.0.0`), status banners, and release documentation with Android **Version 34.0 (Build 34)**.
+- **Includes All Recent VCX Nano & Windows COM Port Upgrades:**
+  - **VXDIAG VCX Nano** promoted as primary device ahead of **OBDX Pro VT** on Android and Windows.
+  - **Windows Manual COM Port Opener & Live AT Console** with persistent handle reuse across AT checks, DTC scans, and ECM Read/Write.
+  - **USB VXDIAG VCX Nano AT Command Fixes** (single-CR framing, RX flushing, reset timeouts, baud probing/caching, CDC-ACM cleanup, FTDI-only stripping, skip `STIX`).
+
+---
+
+### Google Play Console Release Notes (Paste Only This Block)
+
+```xml
+<en-US>
+Version 34.0 makes VXDIAG VCX Nano primary and adds Windows COM port tools:
+• VXDIAG VCX Nano now ranks first across auto-connect and diagnostics.
+• Added Windows COM port open/close, baud selector, and live AT console.
+• Fixed USB VCX Nano AT framing, RX flushing, timeouts, and baud probing.
+• Enabled release native debug symbol tables and v34.0 alignment.
+</en-US>
+```
+
+---
+
 ## Version 32.0 (Build 32) — December 23, 2026
 
 **Package:** `com.aistudio.bineditor.zqmvxr`
