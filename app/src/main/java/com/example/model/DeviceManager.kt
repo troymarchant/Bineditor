@@ -544,7 +544,7 @@ object DeviceManager {
   }
 
   /**
-   * Scans USB OTG + Bluetooth, prioritizes OBDX Pro VT first, verifies a genuine wire AT handshake,
+   * Scans USB OTG + Bluetooth, prioritizes VXDIAG VCX Nano first (then OBDX Pro VT), verifies a genuine wire AT handshake,
    * and returns the live-verified adapter without ever fabricating a connection.
    */
   suspend fun findAndAutoConnectObdxProVt(context: Context): ObdxAutoConnectResult = withContext(Dispatchers.IO) {
@@ -557,15 +557,15 @@ object DeviceManager {
         foundDevices = emptyList(),
         connectedDevice = null,
         isLiveConnected = false,
-        statusMessage = "No USB OTG or paired Bluetooth OBDX Pro VT interface detected. Plug USB OTG or pair OBDX Pro VT in Android Bluetooth settings.",
+        statusMessage = "No USB OTG or paired Bluetooth VXDIAG VCX Nano / OBDX interface detected. Plug USB OTG or pair in Android Bluetooth settings.",
         isError = true,
       )
     }
 
     val priorityCandidates = candidates.filter {
-      ObdxProtocol.isObdxProVtMatch(it.name, it.vendorId, it.productId, it.addressOrPath) ||
-        ObdxProtocol.isVcxNanoMatch(it.name, it.vendorId, it.productId, it.addressOrPath)
-    }
+      ObdxProtocol.isVcxNanoMatch(it.name, it.vendorId, it.productId, it.addressOrPath) ||
+        ObdxProtocol.isObdxProVtMatch(it.name, it.vendorId, it.productId, it.addressOrPath)
+    }.sortedByDescending { ObdxProtocol.rankAdapterPriority(it) }
     val orderedToProbe = if (priorityCandidates.isNotEmpty()) {
       priorityCandidates + candidates.filterNot { it in priorityCandidates }
     } else {

@@ -187,10 +187,10 @@ fun ObdDiagnosticsView(
           verticalAlignment = Alignment.CenterVertically
         ) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-            Icon(Icons.Default.Build, contentDescription = "OBDX Pro VT Diagnostics Workspace", tint = if (obdxVerifiedConnected) NeonEmerald else CyberCyan)
+            Icon(Icons.Default.Build, contentDescription = "VXDIAG VCX Nano Diagnostics Workspace", tint = if (obdxVerifiedConnected) NeonEmerald else CyberCyan)
             Column {
               Text(
-                text = "OBDX Pro VT / VCX Nano Diagnostics",
+                text = "VCX Nano / OBDX Diagnostics",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black, color = CyberCyan)
               )
               Text(
@@ -209,7 +209,7 @@ fun ObdDiagnosticsView(
           ) {
             Text(
               text = when {
-                obdxVerifiedConnected -> "OBDX VERIFIED"
+                obdxVerifiedConnected -> if (selectedAdapter != null && com.example.model.ObdxProtocol.isVcxNanoMatch(selectedAdapter.name, selectedAdapter.vendorId, selectedAdapter.productId, selectedAdapter.addressOrPath)) "VCX NANO VERIFIED" else "ADAPTER VERIFIED"
                 hasLive -> "CANDIDATE READY"
                 else -> "OFFLINE"
               },
@@ -252,7 +252,7 @@ fun ObdDiagnosticsView(
 
         if (adapters.isEmpty()) {
           Text(
-            text = "No USB OTG (OBDX Pro VT / VXDIAG VCX Nano) or paired Bluetooth OBD interface detected. Plug in USB OTG or pair BT, then tap Auto-Connect.",
+            text = "No USB OTG (VXDIAG VCX Nano / OBDX Pro VT) or paired Bluetooth OBD interface detected. Plug in USB OTG or pair BT, then tap Auto-Connect.",
             style = MaterialTheme.typography.bodySmall,
             color = NeonAmber
           )

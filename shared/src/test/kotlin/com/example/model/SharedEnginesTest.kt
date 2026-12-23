@@ -348,6 +348,30 @@ class SharedEnginesTest {
     assertEquals("j2534_vcx", ranked[1].id)
     assertEquals("usb_generic", ranked[2].id)
 
+    // VCX Nano must rank strictly higher than OBDX Pro VT on the same transport
+    val obdxUsb = ConnectedHardwareDevice(
+      id = "usb_obdx_cmp",
+      name = "OBDX Pro VT",
+      type = DeviceConnectionType.USB,
+      addressOrPath = "/dev/bus/usb/001/006",
+      vendorId = 0x0403,
+      productId = 0x6015,
+      isPhysicalLiveDevice = true,
+    )
+    assertTrue(
+      "VCX Nano must rank as primary device above OBDX Pro VT on USB",
+      ObdxProtocol.rankAdapterPriority(vcxStm32Usb) > ObdxProtocol.rankAdapterPriority(obdxUsb)
+    )
+
+    // Windows COM port normalization
+    assertEquals("COM3", ObdxProtocol.normalizeWindowsComPortName("com3"))
+    assertEquals("COM12", ObdxProtocol.normalizeWindowsComPortName("  12  "))
+    assertEquals("COM10", ObdxProtocol.normalizeWindowsComPortName("\\\\.\\com10"))
+    assertEquals(null, ObdxProtocol.normalizeWindowsComPortName(""))
+    assertEquals(null, ObdxProtocol.normalizeWindowsComPortName("USB0"))
+    assertEquals(null, ObdxProtocol.normalizeWindowsComPortName("COM0"))
+    assertEquals(null, ObdxProtocol.normalizeWindowsComPortName("COM999"))
+
     assertTrue(ObdxProtocol.isValidAdapterHandshakeResponse("VXDIAG VCX Nano V1.9.4\nOK\n>"))
 
     val ps1 = WindowsPackageExporter.buildStandalonePowerShellArtifact("Test.bin").bytes.toString(Charsets.UTF_8)

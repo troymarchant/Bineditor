@@ -251,7 +251,7 @@ fun DevicesDialog(
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
               )
               Text(
-                text = "OBDX Pro VT • VXDIAG VCX Nano • ELM327 / J2534",
+                text = "VXDIAG VCX Nano (Primary) • OBDX Pro VT • J2534",
                 style = MaterialTheme.typography.labelSmall.copy(
                   fontFamily = FontFamily.Monospace,
                   color = CyberCyan
@@ -362,7 +362,7 @@ fun DevicesDialog(
           }
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = if (isAutoConnectingObdx) "Probing USB / BT Adapter..." else "Find & Auto-Connect OBDX / VCX Nano",
+            text = if (isAutoConnectingObdx) "Probing VCX Nano / Adapter..." else "Find & Auto-Connect VCX Nano / OBDX",
             fontWeight = FontWeight.Black,
             fontSize = 11.sp
           )

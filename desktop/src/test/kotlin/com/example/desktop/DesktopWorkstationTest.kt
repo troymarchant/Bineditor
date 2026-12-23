@@ -233,6 +233,22 @@ class DesktopWorkstationTest {
         assertFalse(controller.state.value.obdxVerifiedConnected)
         assertTrue(controller.state.value.obdReadResult?.isError == true)
         assertTrue(controller.state.value.obdReadResult?.faults?.isEmpty() == true)
+
+        // Manual Windows COM port validation & safe close behavior
+        val invalidComRes = WindowsHardwareBridge.openComPortSession("NOT_A_PORT", 115200)
+        assertTrue(invalidComRes.isFailure)
+        assertTrue(invalidComRes.exceptionOrNull()?.message?.contains("Invalid Windows COM port") == true)
+
+        val nonWinComRes = WindowsHardwareBridge.openComPortSession("com3", 115200)
+        assertTrue("Non-Windows host must not fabricate an open COM port", nonWinComRes.isFailure)
+
+        controller.openWindowsComPort("COM3", 115200)?.join()
+        assertNull(controller.state.value.activeComPortName)
+        assertTrue(controller.state.value.lastComAtResponse.isNotBlank())
+
+        controller.closeWindowsComPort()
+        assertNull(controller.state.value.activeComPortName)
+        assertNull(controller.state.value.activeComPortBaud)
       }
     } finally {
       testScope.cancel()

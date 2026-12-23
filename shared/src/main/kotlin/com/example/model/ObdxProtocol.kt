@@ -109,14 +109,14 @@ object ObdxProtocol {
   fun rankAdapterPriority(device: ConnectedHardwareDevice): Int {
     val upper = "${device.name} ${device.protocol} ${device.addressOrPath}".uppercase(Locale.US)
     var score = 0
-    if (isObdxProVtMatch(device.name, device.vendorId, device.productId, device.addressOrPath)) {
-      score += 100
-    }
     if (isVcxNanoMatch(device.name, device.vendorId, device.productId, device.addressOrPath)) {
+      score += 120
+    }
+    if (isObdxProVtMatch(device.name, device.vendorId, device.productId, device.addressOrPath)) {
       score += 95
     }
-    if (upper.contains("OBDX PRO VT")) score += 10
     if (upper.contains("VCX NANO") || upper.contains("VXDIAG")) score += 5
+    if (upper.contains("OBDX PRO VT")) score += 3
     if (device.type == DeviceConnectionType.USB || device.type == DeviceConnectionType.COM_SERIAL) score += 30
     if (device.type == DeviceConnectionType.J2534_PASSTHRU) score += 20
     if (isKnownObdAdapterName(device.name) ||
@@ -127,6 +127,23 @@ object ObdxProtocol {
     }
     if (device.isPhysicalLiveDevice) score += 5
     return score
+  }
+
+  /**
+   * Normalizes a user-entered Windows COM port identifier (e.g. `"com3"`, `"3"`, `"\\\\.\\COM12"`)
+   * into canonical `"COM<N>"` form for `jSerialComm`, or returns `null` if invalid.
+   */
+  fun normalizeWindowsComPortName(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    val cleaned = trimmed
+      .removePrefix("\\\\.\\")
+      .uppercase(Locale.US)
+      .let { if (it.all(Char::isDigit)) "COM$it" else it }
+    val match = Regex("^COM(\\d{1,3})$").matchEntire(cleaned) ?: return null
+    val portNum = match.groupValues[1].toIntOrNull() ?: return null
+    if (portNum !in 1..256) return null
+    return "COM$portNum"
   }
 
   fun isValidAdapterHandshakeResponse(rawResponse: String): Boolean {

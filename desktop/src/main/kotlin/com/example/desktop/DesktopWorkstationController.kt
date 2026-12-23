@@ -68,7 +68,7 @@ enum class DesktopCenterTab(val label: String) {
   TABLE_2D("Calibration Table"),
   WINOLS_CURVE("WinOLS 2D Curve"),
   DEPENDENCY_GRAPH("Dependency Graph"),
-  OBD_DIAGNOSTICS("OBDX Diagnostics"),
+  OBD_DIAGNOSTICS("VCX Nano / OBD"),
 }
 
 data class DesktopSnapshot(
@@ -121,7 +121,7 @@ data class DesktopWorkstationState(
   val canRedo: Boolean = false,
   val recentFiles: List<String> = emptyList(),
   val isDarkTheme: Boolean = true,
-  val statusMessage: String = "HexBin v30.0 Windows Workstation ready",
+  val statusMessage: String = "HexBin v32.0 Windows Workstation ready",
   val centerTab: DesktopCenterTab = DesktopCenterTab.OVERVIEW,
   val openTabWindows: Set<DesktopCenterTab> = emptySet(),
   val isPopout3DOpen: Boolean = false,
@@ -133,6 +133,10 @@ data class DesktopWorkstationState(
   val obdScanStageLabel: String = "",
   val obdReadResult: ObdReadResult? = null,
   val obdClearResult: ObdClearResult? = null,
+  val activeComPortName: String? = null,
+  val activeComPortBaud: Int? = null,
+  val isOpeningComPort: Boolean = false,
+  val lastComAtResponse: String = "",
   val searchQuery: String = "",
   val searchKind: BinarySearchKind = BinarySearchKind.HEX_PATTERN,
   val searchMatches: List<BinarySearchMatch> = emptyList(),
@@ -712,7 +716,7 @@ class DesktopWorkstationController(
         it.copy(
           isAutoConnectingObdx = true,
           isScanningHardware = true,
-          obdScanStageLabel = "Probing Windows COM, Bluetooth SPP & J2534 for OBDX Pro VT..."
+          obdScanStageLabel = "Probing Windows J2534, COM & BT SPP for VXDIAG VCX Nano / OBDX..."
         )
       }
       val autoRes = WindowsHardwareBridge.findAndAutoConnectObdxProVt()
@@ -729,6 +733,90 @@ class DesktopWorkstationController(
           obdxAutoConnectBanner = autoRes.firmwareBanner,
           obdScanStageLabel = autoRes.statusMessage,
           statusMessage = autoRes.statusMessage,
+        )
+      }
+    }
+  }
+
+  fun openWindowsComPort(
+    portName: String,
+    baudRate: Int? = null,
+    runAtHandshake: Boolean = true,
+  ): Job? {
+    if (_state.value.isOpeningComPort) return null
+    return scope.launch {
+      _state.update {
+        it.copy(
+          isOpeningComPort = true,
+          obdScanStageLabel = "Opening Windows COM port ${portName.trim()}...",
+          statusMessage = "Opening Windows COM port ${portName.trim()}..."
+        )
+      }
+      val res = WindowsHardwareBridge.openComPortSession(
+        portName = portName,
+        baudRate = baudRate,
+        runAtHandshake = runAtHandshake,
+      )
+      if (res.isSuccess) {
+        val session = res.getOrThrow()
+        _state.update { st ->
+          val merged = listOf(session.device) + st.hardwareDevices.filterNot {
+            it.id == session.device.id || it.addressOrPath.equals(session.device.addressOrPath, ignoreCase = true)
+          }
+          st.copy(
+            hardwareDevices = merged,
+            selectedHardwareId = session.device.id,
+            activeComPortName = session.device.addressOrPath,
+            activeComPortBaud = session.baudRate,
+            isOpeningComPort = false,
+            obdxVerifiedConnected = session.atHandshakeVerified,
+            obdxAutoConnectBanner = session.firmwareBanner,
+            lastComAtResponse = session.firmwareBanner,
+            obdScanStageLabel = session.statusMessage,
+            statusMessage = session.statusMessage,
+          )
+        }
+      } else {
+        val errMsg = res.exceptionOrNull()?.message ?: "Failed to open COM port $portName"
+        _state.update {
+          it.copy(
+            isOpeningComPort = false,
+            lastComAtResponse = errMsg,
+            obdScanStageLabel = errMsg,
+            statusMessage = errMsg,
+          )
+        }
+      }
+    }
+  }
+
+  fun closeWindowsComPort() {
+    val prev = _state.value.activeComPortName
+    WindowsHardwareBridge.closeActiveComPort()
+    val msg = if (prev != null) "Closed Windows COM port $prev" else "No active COM port to close"
+    _state.update {
+      it.copy(
+        activeComPortName = null,
+        activeComPortBaud = null,
+        obdxVerifiedConnected = false,
+        obdxAutoConnectBanner = "",
+        lastComAtResponse = msg,
+        obdScanStageLabel = msg,
+        statusMessage = msg,
+      )
+    }
+  }
+
+  fun sendComAtCommand(command: String): Job? {
+    val trimmed = command.trim()
+    if (trimmed.isEmpty()) return null
+    return scope.launch {
+      val res = WindowsHardwareBridge.sendAtCommandOnActivePort(trimmed)
+      val text = res.getOrElse { it.message ?: "AT command failed" }
+      _state.update {
+        it.copy(
+          lastComAtResponse = text,
+          statusMessage = text,
         )
       }
     }
@@ -871,7 +959,7 @@ class DesktopWorkstationController(
           it.copy(
             isAutoConnectingObdx = true,
             isScanningObd = true,
-            obdScanStageLabel = "Probing Windows COM, Bluetooth SPP & J2534 for OBDX Pro VT..."
+            obdScanStageLabel = "Probing Windows J2534, COM & BT SPP for VXDIAG VCX Nano / OBDX..."
           )
         }
         val autoRes = WindowsHardwareBridge.findAndAutoConnectObdxProVt()
@@ -898,7 +986,7 @@ class DesktopWorkstationController(
                 faults = emptyList(),
                 milOn = false,
                 rawFramesHex = emptyList(),
-                protocolUsed = "OBDX Pro VT Offline",
+                protocolUsed = "VXDIAG VCX Nano Offline",
                 statusSummary = autoRes.statusMessage,
                 isError = true,
               )
@@ -910,7 +998,7 @@ class DesktopWorkstationController(
         _state.update {
           it.copy(
             isScanningObd = true,
-            obdScanStageLabel = "Scanning OBDX Pro VT (${dev.name})..."
+            obdScanStageLabel = "Scanning ${dev.name}..."
           )
         }
       }

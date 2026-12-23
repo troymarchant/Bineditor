@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import com.example.desktop.DesktopWorkstationState
 import com.example.model.DtcStatusKind
 import com.example.model.ObdSubsystemSystem
+import com.example.model.ObdxProtocol
 import com.example.model.ReadinessMonitorStatus
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -77,6 +78,9 @@ fun DesktopObdDiagnosticsPane(
   state: DesktopWorkstationState,
   onSelectAdapter: (String) -> Unit,
   onAutoConnectObdx: () -> Unit = {},
+  onOpenComPort: (String, Int?) -> Unit = { _, _ -> },
+  onCloseComPort: () -> Unit = {},
+  onSendComAtCommand: (String) -> Unit = {},
   onRefreshAdapters: () -> Unit,
   onReadAllFaults: () -> Unit,
   onClearAllFaults: () -> Unit,
@@ -117,13 +121,13 @@ fun DesktopObdDiagnosticsPane(
         ) {
           Column {
             Text(
-              text = "OBDX Pro VT Diagnostics Workspace",
+              text = "VXDIAG VCX Nano Diagnostics Workspace",
               fontWeight = FontWeight.Black,
               fontSize = 15.sp,
               color = DesktopColors.CyberCyan
             )
             Text(
-              text = "Dedicated Live Bus • Mode 01 Readiness • Mode 02 Freeze-Frame • Modes 03/07/0A • Mode 04 + UDS 0x14 Reset",
+              text = "Primary VCX Nano • OBDX Pro VT Fallback • Modes 01/02/03/07/0A • Mode 04 + UDS 0x14 Reset",
               fontSize = 11.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -136,7 +140,8 @@ fun DesktopObdDiagnosticsPane(
           ) {
             Text(
               text = when {
-                state.obdxVerifiedConnected -> "OBDX VERIFIED"
+                state.obdxVerifiedConnected -> if (selectedDev != null && ObdxProtocol.isVcxNanoMatch(selectedDev.name, selectedDev.vendorId, selectedDev.productId, selectedDev.addressOrPath)) "VCX NANO VERIFIED" else "ADAPTER VERIFIED"
+                state.activeComPortName != null -> "COM OPEN: ${state.activeComPortName}"
                 hasLive -> "CANDIDATE: ${selectedDev!!.type.name}"
                 else -> "NO ADAPTER"
               },
@@ -161,7 +166,7 @@ fun DesktopObdDiagnosticsPane(
 
         if (state.hardwareDevices.isEmpty()) {
           Text(
-            text = "No live Windows J2534, COM serial, or paired Bluetooth OBDX Pro VT adapter detected.",
+            text = "No live Windows VXDIAG VCX Nano, J2534, COM serial, or paired Bluetooth adapter detected.",
             fontSize = 11.sp,
             color = DesktopColors.NeonAmber
           )
@@ -180,6 +185,13 @@ fun DesktopObdDiagnosticsPane(
           }
         }
 
+        WindowsComPortPanel(
+          state = state,
+          onOpenComPort = onOpenComPort,
+          onCloseComPort = onCloseComPort,
+          onSendAtCommand = onSendComAtCommand,
+        )
+
         DesktopHorizontalScrollRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
           Button(
             onClick = onAutoConnectObdx,
@@ -188,7 +200,7 @@ fun DesktopObdDiagnosticsPane(
             modifier = Modifier.height(48.dp)
           ) {
             Text(
-              text = if (state.isAutoConnectingObdx) "Probing OBDX..." else "Find & Auto-Connect OBDX Pro VT",
+              text = if (state.isAutoConnectingObdx) "Probing VCX Nano..." else "Find & Auto-Connect VCX Nano",
               fontWeight = FontWeight.Black
             )
           }

@@ -1,5 +1,36 @@
 # HexBin Release Notes
 
+## Version 32.0 (Build 32) — December 23, 2026
+
+**Package:** `com.aistudio.bineditor.zqmvxr`
+
+### Highlights
+- **VXDIAG VCX Nano as Primary Device (Android & Windows):**
+  - Promoted **VXDIAG VCX Nano** above **OBDX Pro VT** across adapter ranking, auto-connect probe order, diagnostics headers, and verified connection badges.
+  - USB/COM VCX Nano adapters now cleanly prioritize ahead of J2534 PassThru VCX Nano, which in turn prioritizes ahead of OBDX Pro VT and generic adapters.
+- **Windows Manual COM Port Opener & AT Console:**
+  - Added a reusable **Windows COM Port Panel** inside both **Read / Write ECM** and **VCX Nano / OBD Diagnostics** on Windows Desktop.
+  - Supports selecting detected `COMx` ports or manual entry (`COM3`, `com12`, `\\.\COM10`), explicit or auto-probed baud rates (`Auto`, `115200`, `38400`, `9600`, `500000`), **Open / Reopen / Close COM**, and a live **Send AT** console (`ATZ`, `ATI`, `AT@1`, `ATRV`, `0101`).
+  - Persistent COM port handle reuse prevents Windows port-busy errors across AT checks, DTC scans, and ECM Read/Write sessions.
+- **USB VXDIAG VCX Nano AT Command Fixes:**
+  - Strict single-CR (`\r`) command framing, pre-TX RX flushing, extended `ATZ`/`ATD` reset timeouts (no premature truncation), automatic baud-rate probing with caching, CDC-ACM control-interface cleanup, FTDI-only modem-status header stripping, and tailored init sequences skipping STN-only `STIX`.
+
+---
+
+### Google Play Console Release Notes (Paste Only This Block)
+
+```xml
+<en-US>
+Version 32.0 makes VXDIAG VCX Nano primary and adds Windows COM port tools:
+• VXDIAG VCX Nano now ranks first across auto-connect and diagnostics.
+• Added Windows COM port open/close, baud selector, and live AT console.
+• Fixed USB VCX Nano AT framing, RX flushing, timeouts, and baud probing.
+• Includes Indexed Maps & Tables floating windows and desktop parity.
+</en-US>
+```
+
+---
+
 ## Version 30.0 (Build 30) — December 22, 2026
 
 **Package:** `com.aistudio.bineditor.zqmvxr`

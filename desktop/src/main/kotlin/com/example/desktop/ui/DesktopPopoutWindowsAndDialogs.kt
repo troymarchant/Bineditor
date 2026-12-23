@@ -60,6 +60,7 @@ import com.example.model.EcmTargetProfile
 import com.example.model.EcuFamily
 import com.example.model.MacroBatchEngine
 import com.example.model.MacroScript
+import com.example.model.ObdxProtocol
 import com.example.model.SampleBinaries
 import java.util.Locale
 import kotlin.math.cos
@@ -296,6 +297,9 @@ fun DesktopHardwareDialog(
   onSelectDevice: (String) -> Unit,
   onSelectEcmProfile: (EcmTargetProfile) -> Unit = {},
   onAutoConnectObdx: () -> Unit = {},
+  onOpenComPort: (String, Int?) -> Unit = { _, _ -> },
+  onCloseComPort: () -> Unit = {},
+  onSendComAtCommand: (String) -> Unit = {},
   onRefreshAll: () -> Unit,
   onScanBluetooth: () -> Unit,
   onReadFromDevice: (EcmTargetProfile, Int, Int) -> Unit,
@@ -332,9 +336,16 @@ fun DesktopHardwareDialog(
     ) {
       Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-          Text("Windows Read / Write ECM (SAE J2534 • USB COM • Bluetooth)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = DesktopColors.CyberCyan)
+          Text("Windows Read / Write ECM (VXDIAG VCX Nano • J2534 • COM Port • BT)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = DesktopColors.CyberCyan)
           TextButton(onClick = onDismiss) { Text("Close") }
         }
+
+        WindowsComPortPanel(
+          state = state,
+          onOpenComPort = onOpenComPort,
+          onCloseComPort = onCloseComPort,
+          onSendAtCommand = onSendComAtCommand,
+        )
 
         // ECM Controller Profile & Address / Read Size Selector
         DesktopHorizontalScrollRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -384,7 +395,7 @@ fun DesktopHardwareDialog(
             enabled = !state.isAutoConnectingObdx,
             colors = ButtonDefaults.buttonColors(containerColor = DesktopColors.NeonEmerald, contentColor = Color.Black)
           ) {
-            Text(if (state.isAutoConnectingObdx) "Probing OBDX..." else "Auto-Connect OBDX Pro VT", fontWeight = FontWeight.Black)
+            Text(if (state.isAutoConnectingObdx) "Probing VCX Nano..." else "Auto-Connect VCX Nano / OBDX", fontWeight = FontWeight.Black)
           }
           OutlinedButton(onClick = onRefreshAll) { Text("Rescan J2534 & COM") }
           OutlinedButton(onClick = onScanBluetooth) { Text("Scan Bluetooth") }
@@ -392,7 +403,7 @@ fun DesktopHardwareDialog(
 
         if (state.obdxVerifiedConnected && state.obdxAutoConnectBanner.isNotBlank()) {
           Text(
-            text = "Verified OBDX Pro VT Wire Handshake: ${state.obdxAutoConnectBanner}",
+            text = "Verified Adapter Wire Handshake: ${state.obdxAutoConnectBanner}",
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
@@ -512,3 +523,157 @@ fun DesktopHardwareDialog(
     )
   }
 }
+
+/**
+ * Reusable Windows COM port opener/console panel for VXDIAG VCX Nano and serial OBD adapters.
+ * Supports picking a detected COM port or entering one manually (e.g. `COM3`, `COM12`),
+ * choosing baud rate (Auto or explicit), opening/closing the port, and sending raw AT commands.
+ */
+@Composable
+fun WindowsComPortPanel(
+  state: DesktopWorkstationState,
+  onOpenComPort: (String, Int?) -> Unit,
+  onCloseComPort: () -> Unit,
+  onSendAtCommand: (String) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val detectedPorts = remember(state.hardwareDevices) {
+    state.hardwareDevices
+      .filter { it.addressOrPath.startsWith("COM", ignoreCase = true) }
+      .map { it.addressOrPath.uppercase(Locale.US) }
+      .distinct()
+  }
+  var portInput by remember(detectedPorts, state.activeComPortName) {
+    mutableStateOf(state.activeComPortName ?: detectedPorts.firstOrNull() ?: "COM3")
+  }
+  var selectedBaud by remember { mutableStateOf<Int?>(null) }
+  var atInput by remember { mutableStateOf("ATI") }
+  val isOpen = state.activeComPortName != null
+  val normalizedPreview = ObdxProtocol.normalizeWindowsComPortName(portInput)
+
+  Surface(
+    shape = RoundedCornerShape(10.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+    border = BorderStroke(
+      width = 1.dp,
+      color = if (isOpen) DesktopColors.NeonEmerald.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline
+    ),
+    modifier = modifier.fillMaxWidth()
+  ) {
+    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text(
+          text = "Windows COM Port (VXDIAG VCX Nano Primary)",
+          fontWeight = FontWeight.Bold,
+          fontSize = 12.sp,
+          color = if (isOpen) DesktopColors.NeonEmerald else DesktopColors.CyberCyan
+        )
+        if (isOpen) {
+          Text(
+            text = "OPEN: ${state.activeComPortName} @ ${state.activeComPortBaud ?: 115200} bps",
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            color = DesktopColors.NeonEmerald
+          )
+        }
+      }
+
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+          value = portInput,
+          onValueChange = { portInput = it.uppercase(Locale.US) },
+          label = { Text("COM Port (e.g. COM3)", fontSize = 11.sp) },
+          singleLine = true,
+          modifier = Modifier.width(160.dp)
+        )
+        DesktopHorizontalScrollRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+          val baudOptions: List<Int?> = listOf(null, 115200, 38400, 9600, 500000)
+          baudOptions.forEach { baud ->
+            FilterChip(
+              selected = selectedBaud == baud,
+              onClick = { selectedBaud = baud },
+              label = { Text(baud?.toString() ?: "Auto", fontSize = 10.sp) }
+            )
+          }
+        }
+        Button(
+          onClick = { onOpenComPort(portInput, selectedBaud) },
+          enabled = !state.isOpeningComPort && normalizedPreview != null,
+          colors = ButtonDefaults.buttonColors(containerColor = DesktopColors.NeonEmerald, contentColor = Color.Black)
+        ) {
+          Text(
+            text = if (state.isOpeningComPort) "Opening..." else if (isOpen) "Reopen COM" else "Open COM",
+            fontWeight = FontWeight.Black,
+            fontSize = 11.sp
+          )
+        }
+        if (isOpen) {
+          OutlinedButton(onClick = onCloseComPort) {
+            Text("Close", fontSize = 11.sp, color = DesktopColors.NeonRose)
+          }
+        }
+      }
+
+      if (detectedPorts.isNotEmpty()) {
+        DesktopHorizontalScrollRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+          detectedPorts.forEach { com ->
+            FilterChip(
+              selected = portInput.trim().equals(com, ignoreCase = true),
+              onClick = { portInput = com },
+              label = { Text(com, fontSize = 10.sp, fontFamily = FontFamily.Monospace) }
+            )
+          }
+        }
+      }
+
+      if (isOpen) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+          OutlinedTextField(
+            value = atInput,
+            onValueChange = { atInput = it.uppercase(Locale.US) },
+            label = { Text("AT / OBD Cmd", fontSize = 10.sp) },
+            singleLine = true,
+            modifier = Modifier.width(150.dp)
+          )
+          Button(
+            onClick = { onSendAtCommand(atInput) },
+            enabled = atInput.isNotBlank()
+          ) {
+            Text("Send AT", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+          }
+          DesktopHorizontalScrollRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+            listOf("ATZ", "ATI", "AT@1", "ATRV", "0101").forEach { preset ->
+              FilterChip(
+                selected = false,
+                onClick = {
+                  atInput = preset
+                  onSendAtCommand(preset)
+                },
+                label = { Text(preset, fontSize = 10.sp, fontFamily = FontFamily.Monospace) }
+              )
+            }
+          }
+        }
+      }
+
+      if (state.lastComAtResponse.isNotBlank()) {
+        Text(
+          text = state.lastComAtResponse,
+          fontSize = 10.sp,
+          fontFamily = FontFamily.Monospace,
+          color = if (state.lastComAtResponse.contains("Failed", ignoreCase = true) || state.lastComAtResponse.contains("Invalid", ignoreCase = true) || state.lastComAtResponse.contains("Cannot open", ignoreCase = true)) {
+            DesktopColors.NeonAmber
+          } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+          }
+        )
+      }
+    }
+  }
+}
+
