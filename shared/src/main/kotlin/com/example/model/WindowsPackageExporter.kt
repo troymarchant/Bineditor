@@ -24,6 +24,8 @@ object WindowsPackageExporter {
   fun buildPowerShellDesktopAppScript(defaultBinFileName: String): String {
     val safeBin = defaultBinFileName.replace("\"", "").replace("'", "").ifBlank { "calibration.bin" }
     return $$"""
+$ErrorActionPreference = "Stop"
+try {
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Security
@@ -1003,19 +1005,43 @@ if (Test-Path $autoBin) {
 }
 
 [System.Windows.Forms.Application]::Run($form)
+} catch {
+    $errText = "HexBin Windows Script Crash`r`n$($_.Exception.GetType().FullName): $($_.Exception.Message)`r`nLine: $($_.InvocationInfo.ScriptLineNumber)`r`n$($_.ScriptStackTrace)"
+    try {
+        $dir = Join-Path $env:LOCALAPPDATA "HexBin"
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        $logFile = Join-Path $dir "ps_crash.log"
+        [System.IO.File]::WriteAllText($logFile, $errText)
+        $errText += "`r`n`r`nSaved log: $logFile"
+    } catch {}
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        [System.Windows.Forms.MessageBox]::Show($errText, "HexBin Windows Startup Error", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
+    } catch {
+        Write-Error $errText
+    }
+    exit 1
+}
 """.replace("__DEFAULT_BIN__", safeBin)
   }
 
   fun buildWindowsBatLauncher(): String {
     return """@echo off
-title HexBin v21.0 - WinOLS Windows Desktop
+setlocal
+title HexBin v35.0 - WinOLS Windows Desktop
 cd /d "%~dp0"
-echo Launching HexBin v21.0 Windows Desktop Edition (All Tabs + Scrollbars + OBDX & Read/Write ECM)...
-powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0HexBin_WinOLS_Desktop.ps1"
+if not exist "%~dp0HexBin_WinOLS_Desktop.ps1" (
+  echo [ERROR] HexBin_WinOLS_Desktop.ps1 was not found next to this launcher.
+  echo Extract all files from the ZIP before running Launch_HexBin_Windows.bat.
+  pause
+  exit /b 1
+)
+echo Launching HexBin Windows Desktop Edition (All Tabs + Scrollbars + VCX Nano / OBDX)...
+powershell -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0HexBin_WinOLS_Desktop.ps1"
 if %ERRORLEVEL% NEQ 0 (
   echo.
-  echo PowerShell reported exit code %ERRORLEVEL%. Retrying interactively...
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0HexBin_WinOLS_Desktop.ps1"
+  echo PowerShell reported exit code %ERRORLEVEL%. Retrying visibly so errors remain readable...
+  powershell -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0HexBin_WinOLS_Desktop.ps1"
   pause
 )
 """.replace("\n", "\r\n")

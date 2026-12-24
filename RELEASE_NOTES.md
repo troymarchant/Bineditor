@@ -1,5 +1,34 @@
 # HexBin Release Notes
 
+## Version 35.0 (Build 35) — December 23, 2026
+
+**Package:** `com.aistudio.bineditor.zqmvxr`
+
+### Highlights
+- **Windows Startup Crash Hardening (Desktop `.MSI`/`.EXE` & Exported `.BAT`/`.PS1`):**
+  - Deferred hardware auto-probing during desktop startup so COM ports and third-party J2534 DLLs are not probed before the window renders.
+  - Added missing `java.xml` and `java.logging` modules to the packaged Windows `jpackage` runtime.
+  - Added readable startup crash dialogs and automatic logs (`%LOCALAPPDATA%\HexBin\crash.log` for Desktop and `ps_crash.log` for the PowerShell WinForms script) so errors never close silently.
+  - Added `-STA`, missing-script checks, `gradlew.bat` fallback, and `pause` handling to Windows launchers.
+- **Cross-Platform Version Alignment (`35.0` / `35.0.0`):**
+  - Synced Windows Desktop packaging (`35.0.0`), window title, status banner, `.bat` launchers, `README.md`, and `RELEASE_NOTES.md` with Android **Version 35.0 (Build 35)**.
+
+---
+
+### Google Play Console Release Notes (Paste Only This Block)
+
+```xml
+<en-US>
+Version 35.0 hardens Windows startup and keeps VXDIAG VCX Nano primary:
+• Fixed silent Windows startup exits with crash logs and safer init order.
+• Added missing runtime modules and -STA launcher error handling.
+• VXDIAG VCX Nano primary ranking with Windows COM port & AT console.
+• USB VCX Nano AT framing fixes and release debug symbol table config.
+</en-US>
+```
+
+---
+
 ## Version 34.0 (Build 34) — December 23, 2026
 
 **Package:** `com.aistudio.bineditor.zqmvxr`

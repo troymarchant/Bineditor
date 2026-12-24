@@ -81,9 +81,47 @@ import java.awt.dnd.DropTargetDropEvent
 import java.io.File
 import java.util.Locale
 import javax.swing.JFileChooser
+import javax.swing.JOptionPane
 import javax.swing.filechooser.FileNameExtensionFilter
 
-fun main(args: Array<String>) = application {
+private fun reportWindowsCrash(threadName: String, throwable: Throwable) {
+  val msg = buildString {
+    appendLine("HexBin Windows Crash Report")
+    appendLine("Thread: $threadName")
+    appendLine("Error: ${throwable.javaClass.name}: ${throwable.message}")
+    appendLine()
+    appendLine(throwable.stackTraceToString())
+  }
+  val logPath = runCatching {
+    val base = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
+      ?: System.getProperty("user.home").orEmpty()
+    val dir = File(base, "HexBin").apply { mkdirs() }
+    val file = File(dir, "crash.log")
+    file.writeText(msg)
+    file.absolutePath
+  }.getOrNull()
+  System.err.println(msg)
+  runCatching {
+    JOptionPane.showMessageDialog(
+      null,
+      "HexBin encountered an unexpected error:\n${throwable.javaClass.simpleName}: ${throwable.message}\n\n" +
+        (if (logPath != null) "Crash log saved to:\n$logPath" else "See console stderr for details."),
+      "HexBin Windows Startup Error",
+      JOptionPane.ERROR_MESSAGE
+    )
+  }
+}
+
+private fun installWindowsCrashHandler() {
+  Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+    reportWindowsCrash(thread.name, throwable)
+  }
+}
+
+fun main(args: Array<String>) {
+  installWindowsCrashHandler()
+  try {
+    application {
   val controller = remember { DesktopWorkstationController() }
   val state by controller.state.collectAsState()
 
@@ -177,7 +215,7 @@ fun main(args: Array<String>) = application {
   Window(
     onCloseRequest = ::exitAndSaveWorkspace,
     state = mainWindowState,
-    title = "HexBin v30.0 Windows 10/11 Workstation — ${state.fileName}${if (state.isModified) "*" else ""}",
+    title = "HexBin v35.0 Windows 10/11 Workstation — ${state.fileName}${if (state.isModified) "*" else ""}",
     onPreviewKeyEvent = { event ->
       if (event.type != KeyEventType.KeyDown) return@Window false
       val ctrl = event.isCtrlPressed
@@ -723,6 +761,10 @@ fun main(args: Array<String>) = application {
         }
       }
     }
+    }
+  }
+  } catch (t: Throwable) {
+    reportWindowsCrash(Thread.currentThread().name, t)
   }
 }
 

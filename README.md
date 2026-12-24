@@ -1,4 +1,4 @@
-# HexBin v34.0 — Android & Windows 10/11 ECU & Binary Workstation
+# HexBin v35.0 — Android & Windows 10/11 ECU & Binary Workstation
 
 HexBin is a cross-platform Kotlin & Jetpack Compose suite for inspecting, editing, diffing, checksum-repairing, and diagnosing `.bin` firmware dumps and ECU calibration files across **Android** (`:app`) and **Windows 10/11 x64 PC** (`:desktop`), backed by a shared pure-JVM engine (`:shared`).
 
@@ -8,11 +8,11 @@ HexBin is a cross-platform Kotlin & Jetpack Compose suite for inspecting, editin
 - **`:app`** — Android Jetpack Compose application (`com.aistudio.bineditor.zqmvxr`) with Material 3 Light/Dark theming, numbered **Maps & Tables Index** opening any map/table in a floating window on top (`Table Grid` / `2D Curve` / `3D Surface`), side-by-side & Split Hex/String `.bin` viewer, **VXDIAG VCX Nano** primary USB OTG AT handling, OBD Readiness circular dashboard, R8 release obfuscation + startup DEX optimization + `SYMBOL_TABLE` native debug metadata, Google Play Billing Pro unlock, Cloud Firestore sync, and 1-tap Windows package exporter.
 - **`:desktop`** — Windows 10/11 Compose Multiplatform workstation featuring:
   - Numbered **Maps & Tables Index** opening any map or table in a separate **always-on-top OS window** (`alwaysOnTop = true`) alongside separate full-screen OS windows (`WindowPlacement.Fullscreen`) for workspace tabs
-  - 3-column layout with persistent window geometry & settings (`%APPDATA%\HexBin\workspace.properties`)
+  - 3-column layout with persistent window geometry & settings (`%APPDATA%\HexBin\workspace.properties`) and startup crash logging (`%LOCALAPPDATA%\HexBin\crash.log`)
   - Side-by-side **Hex + String Split**, **Hex Only**, and **String Stream** (`ASCII` / `UTF-8` / `UTF-16LE`) viewer with signature & string search/jump
   - New `.BIN` generator (`Ctrl+N`), recent files history, drag-and-drop loading, and Universal Format export
   - Native Windows **VXDIAG VCX Nano (Primary)**, `J2534 PassThru`, manual **COM Port Opener & AT Console** (`jSerialComm`), and Bluetooth RFCOMM hardware bridge
-  - Native Windows `.msi` and `.exe` installer packaging with `.bin`, `.xdf`, `.kp`, `.ori` file associations
+  - Native Windows `.msi` and `.exe` installer packaging with `java.xml`/`java.logging` runtime modules and `.bin`, `.xdf`, `.kp`, `.ori` file associations
 
 ## Running & Packaging on Windows 10 / 11
 

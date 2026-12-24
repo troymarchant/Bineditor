@@ -377,6 +377,11 @@ class SharedEnginesTest {
     val ps1 = WindowsPackageExporter.buildStandalonePowerShellArtifact("Test.bin").bytes.toString(Charsets.UTF_8)
     assertTrue(ps1.contains("VCX|VXDIAG|ALLSCANNER|STM32"))
     assertTrue(ps1.contains("PassThruSupport.04.04"))
+    assertTrue(ps1.contains("ps_crash.log"))
+    assertTrue(ps1.contains("\$ErrorActionPreference = \"Stop\""))
+    val batLauncher = WindowsPackageExporter.buildWindowsBatLauncher()
+    assertTrue(batLauncher.contains("-STA"))
+    assertTrue(batLauncher.contains("pause"))
   }
 
   @Test
