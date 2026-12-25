@@ -1,5 +1,35 @@
 # HexBin Release Notes
 
+## Version 38.0 (Build 38) — December 25, 2026
+
+**Package:** `com.aistudio.bineditor.zqmvxr`
+
+### Highlights
+- **Windows Download PowerShell Scroll Loop & Installer Hardening:**
+  - Fixed the unescaped `&` in `HexBin_v21_Windows_Installer.bat`'s `title` line that caused `cmd.exe` to execute `Launcher` as a command.
+  - Replaced `goto :eof` with `exit /b 0` before the embedded Base64 payload in `HexBin_v21_Windows_Installer.bat` so `cmd.exe` can never fall through and scroll hundreds of Base64 lines across the console.
+  - Hardened Base64 marker matching and whitespace stripping (`-replace '\s+',''`), wrapped extraction in `try/catch` with single-line stderr reporting, and passed `-STA` to both the Desktop shortcut and `start "" powershell.exe`.
+  - Updated `Launch_HexBin_Windows.bat` and `Create_Desktop_Shortcut.bat` to use `powershell.exe`, explicit `exit /b`, safe `HEXBIN_DIR` env-var path handling, and crash-log path guidance (`%LOCALAPPDATA%\HexBin\ps_crash.log`).
+  - Added `$script:IsRefreshing` re-entrancy guards, skipped blocking `obdx` COM probing during window `Resize`/auto-refreshes, disposed previous GDI+ curve bitmaps, and replaced `Write-Error` with clean `[Console]::Error.WriteLine`.
+- **Cross-Platform Version Alignment (`38.0` / `38.0.0`):**
+  - Synced Android (`versionCode = 38`, `versionName = "38.0"`), Windows Desktop (`packageVersion = "38.0.0"`), window title, status banner, `.bat` launchers, `README.md`, and `RELEASE_NOTES.md`.
+
+---
+
+### Google Play Console Release Notes (Paste Only This Block)
+
+```xml
+<en-US>
+Version 38.0 fixes Windows download PowerShell scrolling and syncs v38.0:
+• Fixed installer title & error and stopped fall-through into Base64 lines.
+• Added -STA flags, safe Base64 decoding, and clean single-line error output.
+• Added WinForms resize re-entrancy guards and stopped COM polling on resize.
+• Synced Android 38.0 and Windows Desktop 38.0.0 with VCX Nano primary.
+</en-US>
+```
+
+---
+
 ## Version 35.0 (Build 35) — December 23, 2026
 
 **Package:** `com.aistudio.bineditor.zqmvxr`

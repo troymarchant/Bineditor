@@ -1,8 +1,8 @@
 @echo off
 setlocal
-title HexBin v35.0 Windows Workstation Launcher
+title HexBin v38.0 Windows Workstation Launcher
 echo ============================================================
-echo   HexBin v35.0 Windows 10 / 11 x64 Workstation Launcher
+echo   HexBin v38.0 Windows 10 / 11 x64 Workstation Launcher
 echo ============================================================
 
 cd /d "%~dp0.."
@@ -29,7 +29,7 @@ if %ERRORLEVEL% NEQ 0 (
   exit /b 1
 )
 
-echo Launching HexBin v35.0 Windows Workstation...
+echo Launching HexBin v38.0 Windows Workstation...
 call "%GRADLE_CMD%" :desktop:run --no-configuration-cache
 if %ERRORLEVEL% NEQ 0 (
   echo.

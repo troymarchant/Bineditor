@@ -379,9 +379,39 @@ class SharedEnginesTest {
     assertTrue(ps1.contains("PassThruSupport.04.04"))
     assertTrue(ps1.contains("ps_crash.log"))
     assertTrue(ps1.contains("\$ErrorActionPreference = \"Stop\""))
+    assertTrue(ps1.contains("\$script:IsRefreshing"))
+    assertTrue(ps1.contains("[bool]\$IncludeHardwareProbe = \$false"))
+    assertTrue(ps1.contains("if (\$entry.Key -eq \"obdx\" -and -not \$IncludeHardwareProbe)"))
+    assertTrue(ps1.contains("[Console]::Error.WriteLine(\$errText)"))
+    assertFalse(ps1.contains("Write-Error \$errText"))
+    assertTrue(ps1.contains("if (\$oldImg -ne \$null) { \$oldImg.Dispose() }"))
+
     val batLauncher = WindowsPackageExporter.buildWindowsBatLauncher()
     assertTrue(batLauncher.contains("-STA"))
     assertTrue(batLauncher.contains("pause"))
+    assertTrue(batLauncher.contains("exit /b 0"))
+    val launcherTitle = batLauncher.lineSequence().first { it.startsWith("title ") }
+    assertFalse("Launcher title must not contain unescaped &", launcherTitle.contains("&"))
+
+    val shortcutBat = WindowsPackageExporter.buildDesktopShortcutCreatorBat()
+    assertTrue(shortcutBat.contains("HEXBIN_DIR"))
+    assertTrue(shortcutBat.contains("exit /b 0"))
+
+    val installerBat = WindowsPackageExporter.buildSingleFileWindowsInstallerBat("Test.bin")
+      .bytes.toString(Charsets.UTF_8)
+    val installerLines = installerBat.split("\r\n")
+    val installerTitle = installerLines.first { it.startsWith("title ") }
+    assertFalse("Installer title must not contain unescaped &", installerTitle.contains("&"))
+    assertTrue("Installer must terminate before payload marker with exit /b 0", installerLines.contains("exit /b 0"))
+    assertFalse("Installer must not rely solely on goto :eof before raw Base64", installerLines.contains("goto :eof"))
+    val markerIdx = installerLines.indexOf(":: ===HEXBIN_PAYLOAD_BEGIN===")
+    assertTrue("Installer must contain payload marker", markerIdx > 0)
+    assertTrue("Installer launch must pass -STA", installerLines.any { it.startsWith("start \"\"") && it.contains("-STA") })
+    assertTrue("Installer shortcut must pass -STA", installerBat.contains("-NoProfile -STA -ExecutionPolicy Bypass"))
+    val decodedPs1 = java.util.Base64.getDecoder().decode(
+      installerLines.drop(markerIdx + 1).joinToString("")
+    ).toString(Charsets.UTF_8)
+    assertEquals(ps1, decodedPs1)
   }
 
   @Test

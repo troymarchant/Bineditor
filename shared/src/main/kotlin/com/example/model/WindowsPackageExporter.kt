@@ -45,6 +45,7 @@ $script:TabWindows = @{}
 $script:TabRefreshCallbacks = @{}
 $script:ConnectedComPort = ""
 $script:ObdxBanner = ""
+$script:IsRefreshing = $false
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = "HexBin v21.0 - WinOLS ECU & Read/Write ECM Workbench (Windows 10/11 Desktop)"
@@ -399,7 +400,9 @@ function Render-CurveBitmap([System.Windows.Forms.PictureBox]$targetBox, [double
         $pen.Dispose()
     }
     $g.Dispose()
+    $oldImg = $targetBox.Image
     $targetBox.Image = $bmp
+    if ($oldImg -ne $null) { $oldImg.Dispose() }
 }
 
 function Populate-CalibrationGrid([System.Windows.Forms.DataGridView]$grid, [string]$unitMode) {
@@ -714,7 +717,7 @@ function Open-FullScreenTabWindow($tabKey, $tabTitle) {
         $btnZoomOut.Add_Click({ $script:CurveZoom = [Math]::Max(1.0, $script:CurveZoom / 1.4); & $refreshAction }.GetNewClosure())
         $script:TabRefreshCallbacks[$tabKey] = $refreshAction
         $tabForm.Add_Shown($refreshAction)
-        $tabForm.Add_Resize($refreshAction)
+        $tabForm.Add_Resize({ if ($tabForm.Visible -and -not $script:IsRefreshing) { $script:IsRefreshing = $true; try { & $refreshAction } finally { $script:IsRefreshing = $false } } }.GetNewClosure())
     } elseif ($tabKey -eq "table2d") {
         $tblTools = New-Object System.Windows.Forms.Panel
         $tblTools.Dock = "Top"
@@ -845,42 +848,49 @@ function Open-FullScreenTabWindow($tabKey, $tabTitle) {
     $tabForm.Show()
 }
 
-function Refresh-Views {
-    $parsedOff = 0
-    $cleanOff = ($txtOff.Text.Trim() -replace '^0x', '')
-    if ([int]::TryParse($cleanOff, [System.Globalization.NumberStyles]::HexNumber, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$parsedOff)) {
-        $script:SelectedOffset = [Math]::Max(0, $parsedOff)
-    }
-    $lenVal = 4
-    if ([int]::TryParse($cmbLen.SelectedItem.ToString(), [ref]$lenVal)) {
-        $script:RangeLength = $lenVal
-    }
+function Refresh-Views([bool]$IncludeHardwareProbe = $false) {
+    if ($script:IsRefreshing) { return }
+    $script:IsRefreshing = $true
+    try {
+        $parsedOff = 0
+        $cleanOff = ($txtOff.Text.Trim() -replace '^0x', '')
+        if ([int]::TryParse($cleanOff, [System.Globalization.NumberStyles]::HexNumber, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$parsedOff)) {
+            $script:SelectedOffset = [Math]::Max(0, $parsedOff)
+        }
+        $lenVal = 4
+        if ([int]::TryParse($cmbLen.SelectedItem.ToString(), [ref]$lenVal)) {
+            $script:RangeLength = $lenVal
+        }
 
-    if ($script:BinBytes.Length -eq 0) {
-        $transBox.Text = "Open a .BIN file to inspect live Byte Translations."
-        return
-    }
-    $bytes = $script:BinBytes
-    if ($script:SelectedOffset -lt $bytes.Length) {
-        $txtWriteByte.Text = ("{0:X2}" -f $bytes[$script:SelectedOffset])
-    }
-    $lblInfo.Text = "$([System.IO.Path]::GetFileName($script:CurrentFile)) ($($bytes.Length) B)"
+        if ($script:BinBytes.Length -eq 0) {
+            $transBox.Text = "Open a .BIN file to inspect live Byte Translations."
+            return
+        }
+        $bytes = $script:BinBytes
+        if ($script:SelectedOffset -lt $bytes.Length) {
+            $txtWriteByte.Text = ("{0:X2}" -f $bytes[$script:SelectedOffset])
+        }
+        $lblInfo.Text = "$([System.IO.Path]::GetFileName($script:CurrentFile)) ($($bytes.Length) B)"
 
-    $md5 = ([System.BitConverter]::ToString(([System.Security.Cryptography.MD5]::Create()).ComputeHash($bytes))).Replace("-", "").ToLower()
-    $sha = ([System.BitConverter]::ToString(([System.Security.Cryptography.SHA256]::Create()).ComputeHash($bytes))).Replace("-", "").ToLower()
-    $crcVal = Compute-Crc32 $bytes
-    $statusBar.Text = "File: $($script:CurrentFile) | Size: $($bytes.Length) bytes | CRC32: 0x$($crcVal.ToString('X8'))`r`nMD5: $md5 | SHA256: $sha"
+        $md5 = ([System.BitConverter]::ToString(([System.Security.Cryptography.MD5]::Create()).ComputeHash($bytes))).Replace("-", "").ToLower()
+        $sha = ([System.BitConverter]::ToString(([System.Security.Cryptography.SHA256]::Create()).ComputeHash($bytes))).Replace("-", "").ToLower()
+        $crcVal = Compute-Crc32 $bytes
+        $statusBar.Text = "File: $($script:CurrentFile) | Size: $($bytes.Length) bytes | CRC32: 0x$($crcVal.ToString('X8'))`r`nMD5: $md5 | SHA256: $sha"
 
-    $transBox.Text = Build-ByteTranslationText $bytes $script:SelectedOffset $script:RangeLength
-    $hexBox.Text = switch ($script:ActiveMainTab) {
-        "strings" { Build-StringsExtractText $bytes }
-        "depgraph" { Build-DependencyGraphText $bytes }
-        default { Build-HexDumpText $bytes 8192 }
-    }
-    Render-CurveBitmap $curveBox $script:CurveZoom
+        $transBox.Text = Build-ByteTranslationText $bytes $script:SelectedOffset $script:RangeLength
+        $hexBox.Text = switch ($script:ActiveMainTab) {
+            "strings" { Build-StringsExtractText $bytes }
+            "depgraph" { Build-DependencyGraphText $bytes }
+            default { Build-HexDumpText $bytes 8192 }
+        }
+        Render-CurveBitmap $curveBox $script:CurveZoom
 
-    foreach ($cb in $script:TabRefreshCallbacks.Values) {
-        if ($cb -ne $null) { & $cb }
+        foreach ($entry in $script:TabRefreshCallbacks.GetEnumerator()) {
+            if ($entry.Key -eq "obdx" -and -not $IncludeHardwareProbe) { continue }
+            if ($entry.Value -ne $null) { & $entry.Value }
+        }
+    } finally {
+        $script:IsRefreshing = $false
     }
 }
 
@@ -995,7 +1005,7 @@ $btnTheme.Add_Click({
 })
 
 $cmbWord.Add_SelectedIndexChanged({ Refresh-Views })
-$form.Add_Resize({ Refresh-Views })
+$form.Add_Resize({ if ($form.Visible) { Refresh-Views } })
 
 $autoBin = Join-Path $PSScriptRoot "__DEFAULT_BIN__"
 if (Test-Path $autoBin) {
@@ -1018,7 +1028,7 @@ if (Test-Path $autoBin) {
         Add-Type -AssemblyName System.Windows.Forms
         [System.Windows.Forms.MessageBox]::Show($errText, "HexBin Windows Startup Error", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Error) | Out-Null
     } catch {
-        Write-Error $errText
+        [Console]::Error.WriteLine($errText)
     }
     exit 1
 }
@@ -1028,7 +1038,7 @@ if (Test-Path $autoBin) {
   fun buildWindowsBatLauncher(): String {
     return """@echo off
 setlocal
-title HexBin v35.0 - WinOLS Windows Desktop
+title HexBin v38.0 - WinOLS Windows Desktop
 cd /d "%~dp0"
 if not exist "%~dp0HexBin_WinOLS_Desktop.ps1" (
   echo [ERROR] HexBin_WinOLS_Desktop.ps1 was not found next to this launcher.
@@ -1037,22 +1047,29 @@ if not exist "%~dp0HexBin_WinOLS_Desktop.ps1" (
   exit /b 1
 )
 echo Launching HexBin Windows Desktop Edition (All Tabs + Scrollbars + VCX Nano / OBDX)...
-powershell -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0HexBin_WinOLS_Desktop.ps1"
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0HexBin_WinOLS_Desktop.ps1"
 if %ERRORLEVEL% NEQ 0 (
+  set "HEXBIN_EXIT=%ERRORLEVEL%"
   echo.
-  echo PowerShell reported exit code %ERRORLEVEL%. Retrying visibly so errors remain readable...
-  powershell -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0HexBin_WinOLS_Desktop.ps1"
+  echo PowerShell reported exit code %ERRORLEVEL%. Retrying visibly once so errors remain readable...
+  echo Crash log location (if created): %LOCALAPPDATA%\HexBin\ps_crash.log
+  powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0HexBin_WinOLS_Desktop.ps1"
   pause
+  exit /b %ERRORLEVEL%
 )
+exit /b 0
 """.replace("\n", "\r\n")
   }
 
   fun buildDesktopShortcutCreatorBat(): String {
     return """@echo off
+setlocal
 cd /d "%~dp0"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "${'$'}ws = New-Object -ComObject WScript.Shell; ${'$'}s = ${'$'}ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\HexBin v21.0 WinOLS.lnk'); ${'$'}s.TargetPath = '%~dp0Launch_HexBin_Windows.bat'; ${'$'}s.WorkingDirectory = '%~dp0'; ${'$'}s.Description = 'HexBin v21.0 WinOLS ECU Calibration, Read/Write ECM & OBDX Diagnostics Workbench'; ${'$'}s.Save()"
+set "HEXBIN_DIR=%~dp0"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "${'$'}ErrorActionPreference='Stop'; ${'$'}ws = New-Object -ComObject WScript.Shell; ${'$'}dir = ${'$'}env:HEXBIN_DIR.TrimEnd('\'); ${'$'}s = ${'$'}ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\HexBin v21.0 WinOLS.lnk'); ${'$'}s.TargetPath = Join-Path ${'$'}dir 'Launch_HexBin_Windows.bat'; ${'$'}s.WorkingDirectory = ${'$'}dir; ${'$'}s.Description = 'HexBin v21.0 WinOLS ECU Calibration, Read/Write ECM and OBDX Diagnostics Workbench'; ${'$'}s.Save()"
 echo Created Desktop shortcut: HexBin v21.0 WinOLS
 pause
+exit /b 0
 """.replace("\n", "\r\n")
   }
 
@@ -1180,20 +1197,20 @@ Active File Checksums at Export Time:
     val chunkedBase64 = psBase64.chunked(120).joinToString("\r\n")
     val header = $$"""@echo off
 setlocal
-title HexBin v21.0 Windows Installer & Launcher
+title HexBin v21.0 Windows Installer and Launcher
 set "INSTALL_DIR=%LOCALAPPDATA%\HexBin_v21"
 set "HEXBIN_BAT=%~f0"
 if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
 echo Installing HexBin v21.0 Windows Desktop into "%INSTALL_DIR%"...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$lines = [System.IO.File]::ReadAllLines($env:HEXBIN_BAT); $idx = [Array]::IndexOf($lines, ':: ===HEXBIN_PAYLOAD_BEGIN==='); if ($idx -lt 0) { throw 'Embedded HexBin payload marker not found' }; $b64 = ($lines[($idx + 1)..($lines.Length - 1)] -join '').Trim(); $raw = [System.Convert]::FromBase64String($b64); if ($raw.Length -le 0) { throw 'Decoded HexBin script is empty' }; $outPs = Join-Path $env:INSTALL_DIR 'HexBin_WinOLS_Desktop.ps1'; [System.IO.File]::WriteAllBytes($outPs, $raw); $ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\HexBin v21.0 WinOLS.lnk'); $s.TargetPath = 'powershell.exe'; $s.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ' + [char]34 + $outPs + [char]34; $s.Description = 'HexBin v21.0 WinOLS ECU Calibration Workbench'; $s.Save()"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $lines=[System.IO.File]::ReadAllLines($env:HEXBIN_BAT); $idx=-1; for ($i=0; $i -lt $lines.Length; $i++) { if ($lines[$i].Trim() -eq ':: ===HEXBIN_PAYLOAD_BEGIN===') { $idx=$i; break } }; if ($idx -lt 0 -or $idx -ge ($lines.Length - 1)) { throw 'Embedded HexBin payload marker not found.' }; $b64=($lines[($idx+1)..($lines.Length-1)] -join '') -replace '\s+',''; $raw=[System.Convert]::FromBase64String($b64); if ($raw.Length -le 0) { throw 'Decoded HexBin script is empty.' }; $outPs=Join-Path $env:INSTALL_DIR 'HexBin_WinOLS_Desktop.ps1'; [System.IO.File]::WriteAllBytes($outPs,$raw); $ws=New-Object -ComObject WScript.Shell; $s=$ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\HexBin v21.0 WinOLS.lnk'); $s.TargetPath='powershell.exe'; $s.Arguments='-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File ' + [char]34 + $outPs + [char]34; $s.Description='HexBin v21.0 WinOLS ECU Calibration Workbench'; $s.Save() } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"
 if %ERRORLEVEL% NEQ 0 (
   echo Installation failed with exit code %ERRORLEVEL%.
   pause
   exit /b %ERRORLEVEL%
 )
 echo Installation complete! Starting HexBin v21.0 Windows Edition...
-start "" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%INSTALL_DIR%\HexBin_WinOLS_Desktop.ps1"
-goto :eof
+start "" powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "%INSTALL_DIR%\HexBin_WinOLS_Desktop.ps1"
+exit /b 0
 :: ===HEXBIN_PAYLOAD_BEGIN===
 """.replace("\n", "\r\n")
 

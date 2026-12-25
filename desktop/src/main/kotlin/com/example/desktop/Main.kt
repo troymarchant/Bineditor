@@ -215,7 +215,7 @@ fun main(args: Array<String>) {
   Window(
     onCloseRequest = ::exitAndSaveWorkspace,
     state = mainWindowState,
-    title = "HexBin v35.0 Windows 10/11 Workstation — ${state.fileName}${if (state.isModified) "*" else ""}",
+    title = "HexBin v38.0 Windows 10/11 Workstation — ${state.fileName}${if (state.isModified) "*" else ""}",
     onPreviewKeyEvent = { event ->
       if (event.type != KeyEventType.KeyDown) return@Window false
       val ctrl = event.isCtrlPressed

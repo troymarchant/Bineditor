@@ -1,8 +1,8 @@
 @echo off
 setlocal
-title HexBin v35.0 Windows Installer Packager
+title HexBin v38.0 Windows Installer Packager
 echo ============================================================
-echo   HexBin v35.0 Windows 10 / 11 Installer Packager (.MSI/.EXE)
+echo   HexBin v38.0 Windows 10 / 11 Installer Packager (.MSI/.EXE)
 echo ============================================================
 
 cd /d "%~dp0.."
