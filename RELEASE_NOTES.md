@@ -1,5 +1,32 @@
 # HexBin Release Notes
 
+## Version 41.0 (Build 41) — December 26, 2026
+
+**Package:** `com.aistudio.bineditor.zqmvxr`
+
+### Highlights
+- **New v41.0 Windows Download Package (`HexBin_v41_Windows_Program.zip` & `HexBin_v41_Windows_Installer.bat`):**
+  - Updated all Windows download filenames, install path (`%LOCALAPPDATA%\HexBin_v41`), Desktop shortcut (`HexBin v41.0 WinOLS.lnk`), WinForms window titles, dialogs, banners, README, and in-app download dialog labels from `v21.0` to **`v41.0`**.
+  - Includes all PowerShell scroll-fix hardening (clean `exit /b 0` before Base64 payload, no unescaped `&` in titles, `-STA` flags, single-line stderr reporting, `$script:IsRefreshing` resize guard, and no blocking COM probing during window resize).
+- **Cross-Platform Version Alignment (`41.0` / `41.0.0`):**
+  - Synced Android (`versionCode = 41`, `versionName = "41.0"`), Windows Desktop (`packageVersion = "41.0.0"`), `.bat` launchers, `README.md`, and `RELEASE_NOTES.md`.
+
+---
+
+### Google Play Console Release Notes (Paste Only This Block)
+
+```xml
+<en-US>
+Version 41.0 delivers updated v41.0 Windows downloads and stability improvements:
+• Upgraded Windows ZIP, installer BAT, shortcut, and GUI labels to v41.0.
+• Keeps PowerShell scroll-loop, -STA, and clean single-line error fixes.
+• Added WinForms resize re-entrancy guards and stopped COM polling on resize.
+• Synced Android 41.0 and Windows Desktop 41.0.0 with VCX Nano primary.
+</en-US>
+```
+
+---
+
 ## Version 38.0 (Build 38) — December 25, 2026
 
 **Package:** `com.aistudio.bineditor.zqmvxr`

@@ -562,7 +562,7 @@ class ExampleRobolectricTest {
       maps = maps,
       stats = stats
     )
-    assertEquals("HexBin_v21_Windows_Program.zip", zipArtifact.fileName)
+    assertEquals("HexBin_v41_Windows_Program.zip", zipArtifact.fileName)
     assertTrue("ZIP must start with PK signature", zipArtifact.bytes.size > 500 && zipArtifact.bytes[0] == 'P'.code.toByte() && zipArtifact.bytes[1] == 'K'.code.toByte())
 
     val entryNames = mutableListOf<String>()
@@ -582,11 +582,11 @@ class ExampleRobolectricTest {
     assertTrue(entryNames.contains("Bosch_EDC16_MED17_Ref_mappack.csv"))
 
     val batArtifact = com.example.model.WindowsPackageExporter.buildSingleFileWindowsInstallerBat(boschSample.name)
-    assertEquals("HexBin_v21_Windows_Installer.bat", batArtifact.fileName)
+    assertEquals("HexBin_v41_Windows_Installer.bat", batArtifact.fileName)
     val batText = String(batArtifact.bytes, Charsets.UTF_8)
     assertTrue(batText.contains("powershell"))
     assertTrue(batText.contains("HexBin_WinOLS_Desktop.ps1"))
-    assertTrue(batText.contains("HexBin_v21"))
+    assertTrue(batText.contains("HexBin_v41"))
   }
 
   @Test
