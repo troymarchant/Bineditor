@@ -30,6 +30,12 @@ jobs:
       - name: Run unit & Robolectric tests across all modules
         run: gradle :shared:test :desktop:test :app:testDebugUnitTest --no-daemon
 
+      - name: Restore debug keystore
+        run: |
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+          fi
+
       - name: Build Android Debug APK
         run: gradle :app:assembleDebug --no-daemon
 
