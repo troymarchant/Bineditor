@@ -202,7 +202,15 @@ class CloudSyncManager(private val context: Context) {
       ?: return Result.failure(IllegalStateException("Unable to launch Google Sign-In without an Activity context"))
 
     val clientId = try {
-      appContext.getString(R.string.default_web_client_id)
+      val resId = appContext.resources.getIdentifier(
+        "default_web_client_id",
+        "string",
+        appContext.packageName
+      )
+      if (resId == 0) {
+        return Result.failure(IllegalStateException("Google Sign-In configuration missing: default_web_client_id not found"))
+      }
+      appContext.getString(resId)
     } catch (_: Exception) {
       return Result.failure(IllegalStateException("Google Sign-In configuration missing: default_web_client_id not found"))
     }
