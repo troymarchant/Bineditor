@@ -120,15 +120,33 @@ jobs:
 
       - name: Determine release tag
         id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF_NAME}"
+            NAME="HexBin ${TAG}"
           else
             VER=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
-            TAG="v${VER:-42.0}"
+            BASE_TAG="v${VER:-42.0}"
+            IS_DRAFT=$(gh release view "${BASE_TAG}" --json isDraft --jq '.isDraft' 2>/dev/null || echo "missing")
+            if [[ "${IS_DRAFT}" == "false" ]]; then
+              if [[ "${GITHUB_RUN_ATTEMPT:-1}" != "1" ]]; then
+                TAG="${BASE_TAG}-build.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+              else
+                TAG="${BASE_TAG}-build.${GITHUB_RUN_NUMBER}"
+              fi
+              NAME="HexBin ${BASE_TAG} (Build ${GITHUB_RUN_NUMBER})"
+              echo "Release ${BASE_TAG} is already published (immutable); using new tag ${TAG}."
+            else
+              TAG="${BASE_TAG}"
+              NAME="HexBin ${BASE_TAG}"
+            fi
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Publishing GitHub Release for ${TAG}"
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          echo "Publishing GitHub Release for ${TAG} (${NAME})"
 
       - name: Download build artifacts
         uses: actions/download-artifact@v4
@@ -139,9 +157,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: HexBin ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.name }}
           generate_release_notes: true
           make_latest: true
+          overwrite_files: false
           files: |
             release-artifacts/hexbin-android-debug-apk/*.apk
             release-artifacts/hexbin-windows-msi/*.msi
