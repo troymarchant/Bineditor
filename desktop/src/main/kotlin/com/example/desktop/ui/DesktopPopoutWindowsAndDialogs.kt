@@ -485,7 +485,7 @@ fun DesktopHardwareDialog(
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = "Target: ${state.selectedEcmProfile.label} @ 0x%04X".format(parsedStartAddr()),
+            text = "Target: ${state.selectedEcmProfile.label} @ " + "0x%04X".format(Locale.US, parsedStartAddr()),
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
             color = DesktopColors.CyberCyan

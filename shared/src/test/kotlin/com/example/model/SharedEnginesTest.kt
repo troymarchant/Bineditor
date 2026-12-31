@@ -636,5 +636,12 @@ class SharedEnginesTest {
     val banner = ObdxProtocol.extractFirmwareBanner("AT D", "AT AL", "AT H1", "AT S1", "AT TP 2", "OBDX Pro VT", "OK")
     assertEquals("OBDX Pro VT", banner)
   }
+
+  @Test
+  fun `EcmFlashProtocol handles literal percent characters without FormatFlagsConversionMismatchException`() {
+    val unparsed = EcmFlashProtocol.parseUdsServiceResponse("ERR 85% conf %c", 0x36)
+    assertTrue(unparsed.isFailure)
+    assertTrue(unparsed.exceptionOrNull()!!.message!!.contains("85% conf %c"))
+  }
 }
 

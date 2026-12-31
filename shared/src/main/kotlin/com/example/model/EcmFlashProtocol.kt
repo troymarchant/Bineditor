@@ -265,7 +265,7 @@ object EcmFlashProtocol {
     val bytes = extractHexBytes(clean)
     if (bytes.isEmpty()) {
       if (upper.contains("OK") && requestSid == 0x37) return Result.success(Unit)
-      return Result.failure(IllegalStateException("Unparsed ECM reply for 0x%02X: ${clean.take(48)}".format(Locale.US, requestSid)))
+      return Result.failure(IllegalStateException("Unparsed ECM reply for " + "0x%02X".format(Locale.US, requestSid) + ": ${clean.take(48)}"))
     }
     val nrIdx = bytes.indexOf(0x7F)
     if (nrIdx >= 0 && nrIdx + 2 < bytes.size && bytes[nrIdx + 1] == (requestSid and 0xFF)) {
@@ -275,7 +275,7 @@ object EcmFlashProtocol {
       }
       val label = negativeResponseCodes[nrc] ?: "Unknown NRC"
       return Result.failure(
-        IllegalStateException("ECM rejected UDS 0x%02X: NRC 0x%02X ($label)".format(Locale.US, requestSid, nrc))
+        IllegalStateException("ECM rejected UDS " + "0x%02X: NRC 0x%02X".format(Locale.US, requestSid, nrc) + " ($label)")
       )
     }
     val positiveSid = (requestSid + 0x40) and 0xFF
@@ -283,7 +283,7 @@ object EcmFlashProtocol {
       return Result.success(Unit)
     }
     return Result.failure(
-      IllegalStateException("Expected UDS +0x%02X response, got: ${clean.take(48)}".format(Locale.US, positiveSid))
+      IllegalStateException("Expected UDS +" + "0x%02X".format(Locale.US, positiveSid) + " response, got: ${clean.take(48)}")
     )
   }
 

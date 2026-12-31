@@ -221,7 +221,7 @@ fun DesktopLeftExplorerPane(
               Column(modifier = Modifier.weight(1f)) {
                 Text(item.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text(
-                  text = "0x%04X • ${item.sourceKind.label} • ${item.dimensionsLabel}".format(Locale.US, item.address),
+                  text = "0x%04X".format(Locale.US, item.address) + " • ${item.sourceKind.label} • ${item.dimensionsLabel}",
                   fontSize = 10.sp,
                   fontFamily = FontFamily.Monospace,
                   color = DesktopColors.CyberCyan
@@ -707,11 +707,11 @@ fun DesktopHexDiffPane(
               verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
               Text(
-                text = "${stringEncoding.label} Interpretation (0x%04X – 0x%04X)".format(
+                text = "${stringEncoding.label} Interpretation (" + "0x%04X – 0x%04X".format(
                   Locale.US,
                   streamStart,
                   (streamEnd - 1).coerceAtLeast(streamStart)
-                ),
+                ) + ")",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,

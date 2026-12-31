@@ -763,7 +763,7 @@ object WindowsHardwareBridge : HardwareTransport {
                 progressPercent = bytesRead.toFloat() / safeSize.toFloat(),
                 currentAddress = absAddr,
                 totalBytes = safeSize,
-                statusText = "COM ECM Read stopped @ 0x%06X: $reason".format(Locale.US, absAddr),
+                statusText = "COM ECM Read stopped @ " + "0x%06X".format(Locale.US, absAddr) + ": $reason",
                 isComplete = true,
                 isError = true,
               ) to null
@@ -774,7 +774,7 @@ object WindowsHardwareBridge : HardwareTransport {
           System.arraycopy(chunkBytes, 0, buffer, bytesRead, chunkBytes.size)
           bytesRead += chunkBytes.size
           val pct = 0.2f + (bytesRead.toFloat() / safeSize.toFloat()) * 0.76f
-          emit(FlashProgress(pct, absAddr, safeSize, "Reading ECM COM ${device.addressOrPath} @ 0x%06X ($bytesRead/$safeSize B)".format(Locale.US, absAddr)) to null)
+          emit(FlashProgress(pct, absAddr, safeSize, "Reading ECM COM ${device.addressOrPath} @ " + "0x%06X".format(Locale.US, absAddr) + " ($bytesRead/$safeSize B)") to null)
         }
 
         val crcHex = ChecksumManager.shared.computeCrc32Hex(buffer)
@@ -878,13 +878,13 @@ object WindowsHardwareBridge : HardwareTransport {
           val tdResp = sendSerialObdCommand(port, EcmFlashProtocol.buildTransferDataCommand(seq, slice), 1200)
           val tdCheck = EcmFlashProtocol.parseUdsServiceResponse(tdResp, 0x36)
           if (tdCheck.isFailure) {
-            emit(FlashProgress(written.toFloat() / total.toFloat(), startAddress + written, total, "COM ECM Write stopped @ 0x%06X: ${tdCheck.exceptionOrNull()?.message}".format(Locale.US, startAddress + written), isComplete = true, isError = true))
+            emit(FlashProgress(written.toFloat() / total.toFloat(), startAddress + written, total, "COM ECM Write stopped @ " + "0x%06X".format(Locale.US, startAddress + written) + ": ${tdCheck.exceptionOrNull()?.message}", isComplete = true, isError = true))
             return@flow
           }
           written += count
           seq = ((seq + 1) and 0xFF).let { if (it == 0) 1 else it }
           val pct = 0.22f + (written.toFloat() / total.toFloat()) * 0.72f
-          emit(FlashProgress(pct, startAddress + written, total, "Writing ECM via COM ${device.addressOrPath} @ 0x%06X ($written/$total B)".format(Locale.US, startAddress + written)))
+          emit(FlashProgress(pct, startAddress + written, total, "Writing ECM via COM ${device.addressOrPath} @ " + "0x%06X".format(Locale.US, startAddress + written) + " ($written/$total B)"))
         }
         sendSerialObdCommand(port, EcmFlashProtocol.buildTransferExitCommand(), 800)
 

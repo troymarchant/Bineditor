@@ -719,7 +719,7 @@ object DeviceManager {
                 progressPercent = offset.toFloat() / safeLen,
                 currentAddress = absAddr,
                 totalBytes = safeLen,
-                statusText = "USB ECM Read stopped @ 0x%06X: $reason".format(Locale.US, absAddr),
+                statusText = "USB ECM Read stopped @ " + "0x%06X".format(Locale.US, absAddr) + ": $reason",
                 isComplete = true,
                 isError = true,
               ) to null
@@ -793,7 +793,7 @@ object DeviceManager {
                 progressPercent = offset.toFloat() / safeLen,
                 currentAddress = absAddr,
                 totalBytes = safeLen,
-                statusText = "BT ECM Read stopped @ 0x%06X: $reason".format(Locale.US, absAddr),
+                statusText = "BT ECM Read stopped @ " + "0x%06X".format(Locale.US, absAddr) + ": $reason",
                 isComplete = true,
                 isError = true,
               ) to null
@@ -933,7 +933,7 @@ object DeviceManager {
           val tdResp = sendUsbObdCommand(handle, tdCmd, 1200)
           val tdCheck = EcmFlashProtocol.parseUdsServiceResponse(tdResp, 0x36)
           if (tdCheck.isFailure) {
-            emit(FlashProgress(offset.toFloat() / total, safeStart + offset, total, "ECM TransferData stopped @ 0x%06X: ${tdCheck.exceptionOrNull()?.message}".format(Locale.US, safeStart + offset), isComplete = true, isError = true))
+            emit(FlashProgress(offset.toFloat() / total, safeStart + offset, total, "ECM TransferData stopped @ " + "0x%06X".format(Locale.US, safeStart + offset) + ": ${tdCheck.exceptionOrNull()?.message}", isComplete = true, isError = true))
             return@flow
           }
           offset += len
@@ -991,7 +991,7 @@ object DeviceManager {
           val tdResp = sendBtObdCommand(socket, tdCmd, 1200)
           val tdCheck = EcmFlashProtocol.parseUdsServiceResponse(tdResp, 0x36)
           if (tdCheck.isFailure) {
-            emit(FlashProgress(offset.toFloat() / total, safeStart + offset, total, "BT ECM TransferData stopped @ 0x%06X: ${tdCheck.exceptionOrNull()?.message}".format(Locale.US, safeStart + offset), isComplete = true, isError = true))
+            emit(FlashProgress(offset.toFloat() / total, safeStart + offset, total, "BT ECM TransferData stopped @ " + "0x%06X".format(Locale.US, safeStart + offset) + ": ${tdCheck.exceptionOrNull()?.message}", isComplete = true, isError = true))
             return@flow
           }
           offset += len
