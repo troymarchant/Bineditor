@@ -110,11 +110,26 @@ jobs:
   publish-release:
     name: Create GitHub Release
     needs: [test-and-android, package-windows]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            VER=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+            TAG="v${VER:-42.0}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Publishing GitHub Release for ${TAG}"
+
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -123,6 +138,10 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: HexBin ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          make_latest: true
           files: |
             release-artifacts/hexbin-android-debug-apk/*.apk
             release-artifacts/hexbin-windows-msi/*.msi
