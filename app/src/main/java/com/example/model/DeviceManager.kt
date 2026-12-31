@@ -18,6 +18,8 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
@@ -1030,7 +1032,10 @@ object DeviceManager {
     val tx = handle.connection.bulkTransfer(handle.outEndpoint, cmdBytes, cmdBytes.size, 450)
     if (tx < 0) return ""
 
-    val isReset = command.trim().equals("ATZ", ignoreCase = true) || command.trim().equals("ATD", ignoreCase = true)
+    val trimmedCmd = command.trim()
+    val isReset = trimmedCmd.equals("ATZ", ignoreCase = true) ||
+      trimmedCmd.equals("ATD", ignoreCase = true) ||
+      trimmedCmd.equals("AT D", ignoreCase = true)
     val sb = StringBuilder()
     val rx = ByteArray(512)
     val startMs = System.currentTimeMillis()
@@ -1343,6 +1348,83 @@ object DeviceManager {
           "ECU rejected ClearDTC (verify Key-On Engine-Off / ignition state): $combinedRaw"
         }
       )
+    } finally {
+      usbClose?.invoke()
+      btClose?.invoke()
+    }
+  }
+
+  /**
+   * Executes an ordered AT / GM Class 2 VPW / OBD command sequence over a single live USB OTG
+   * or Bluetooth SPP session. Never fabricates replies — reports real TX/RX frames and respects
+   * coroutine cancellation for long sweeps (e.g. `2CFE4A3701..3800`).
+   */
+  @SuppressLint("MissingPermission")
+  suspend fun sendAtCommandSequence(
+    device: ConnectedHardwareDevice,
+    commands: List<String>,
+    context: Context? = null,
+    onProgress: (index: Int, total: Int, command: String, reply: String) -> Unit = { _, _, _, _ -> },
+  ): Result<List<String>> = withContext(Dispatchers.IO) {
+    val cleanCmds = commands.map { it.trim() }.filter { it.isNotEmpty() }
+    if (cleanCmds.isEmpty()) return@withContext Result.success(emptyList())
+    if (context == null || !device.isPhysicalLiveDevice) {
+      return@withContext Result.failure(
+        IllegalStateException("Live physical OBD adapter required (${device.name}). Attach USB OTG or pair a Bluetooth interface.")
+      )
+    }
+
+    var connectionError = "Unable to open live OBD adapter ${device.name}."
+    val runCommand: ((String) -> String)?
+    var usbClose: (() -> Unit)? = null
+    var btClose: (() -> Unit)? = null
+
+    if (device.type == DeviceConnectionType.USB) {
+      val handleRes = openUsbBulkSerial(context, device)
+      if (handleRes.isSuccess) {
+        val (usbDev, handle) = handleRes.getOrThrow()
+        usbClose = { handle.close(usbDev) }
+        runCommand = { cmd -> sendUsbObdCommand(handle, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false)) }
+      } else {
+        connectionError = handleRes.exceptionOrNull()?.message ?: "USB OTG connection failed"
+        runCommand = null
+      }
+    } else {
+      val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+      val btAdapter = btManager?.adapter
+      val btDevice = btAdapter?.bondedDevices?.firstOrNull { it.address == device.addressOrPath }
+        ?: runCatching { btAdapter?.getRemoteDevice(device.addressOrPath) }.getOrNull()
+      if (btDevice == null) {
+        connectionError = "Bluetooth OBD adapter ${device.addressOrPath} is not paired or unavailable."
+        runCommand = null
+      } else {
+        val socketRes = openBtSppSocket(btDevice, btAdapter)
+        val socket = socketRes.getOrNull()
+        if (socket != null) {
+          btClose = { runCatching { socket.close() } }
+          runCommand = { cmd -> sendBtObdCommand(socket, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = true)) }
+        } else {
+          connectionError = "Bluetooth OBD socket failed: ${socketRes.exceptionOrNull()?.message ?: "Connection refused"}"
+          runCommand = null
+        }
+      }
+    }
+
+    if (runCommand == null) {
+      return@withContext Result.failure(IllegalStateException(connectionError))
+    }
+
+    try {
+      val logLines = ArrayList<String>(cleanCmds.size)
+      for ((idx, cmd) in cleanCmds.withIndex()) {
+        currentCoroutineContext().ensureActive()
+        val rawReply = runCommand(cmd)
+        val compactReply = rawReply.replace("\n", " ").trim().ifBlank { "<TIMEOUT>" }
+        val line = "TX> $cmd -> RX< $compactReply"
+        logLines.add(line)
+        onProgress(idx + 1, cleanCmds.size, cmd, compactReply)
+      }
+      Result.success(logLines)
     } finally {
       usbClose?.invoke()
       btClose?.invoke()

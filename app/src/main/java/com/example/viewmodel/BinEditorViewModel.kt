@@ -283,6 +283,9 @@ data class BinEditorUiState(
   val obdScanStageLabel: String = "",
   val obdReadResult: ObdReadResult? = null,
   val obdClearResult: ObdClearResult? = null,
+  val isRunningGmClass2: Boolean = false,
+  val gmClass2ProgressText: String = "",
+  val gmClass2LogLines: List<String> = emptyList(),
   val playBillingState: PlayBillingUiState = PlayBillingUiState(),
 )
 
@@ -299,6 +302,7 @@ class BinEditorViewModel : ViewModel() {
   private var appContext: Context? = null
   private var settingsAttached = false
   private var obdBtDiscoveryJob: Job? = null
+  private var gmClass2Job: Job? = null
   private var proMemberObserverJob: Job? = null
   private var proRosterObserverJob: Job? = null
   private var playBillingManager: PlayBillingManager? = null
@@ -2885,6 +2889,80 @@ class BinEditorViewModel : ViewModel() {
     val adapterName = state.obdAdapters.find { it.id == state.selectedObdAdapterId }?.name ?: "OBD Adapter"
     val res = state.obdReadResult ?: return "No OBD scan has been run yet on $adapterName."
     return ObdFaultEngine.formatDiagnosticReport(res, adapterName)
+  }
+
+  fun runObdCommandSequence(
+    label: String,
+    commands: List<String>,
+    context: Context? = appContext,
+  ) {
+    val state = _uiState.value
+    if (state.isScanningObd || state.isRunningGmClass2) return
+    val adapter = state.obdAdapters.find { it.id == state.selectedObdAdapterId } ?: state.obdAdapters.firstOrNull()
+    if (adapter == null || !adapter.isPhysicalLiveDevice) {
+      val msg = "No live USB OTG or Bluetooth OBD-II adapter connected. Attach hardware and tap Refresh USB/BT."
+      _uiState.update {
+        it.copy(
+          gmClass2ProgressText = msg,
+          uiMessage = UiMessage(msg, isError = true)
+        )
+      }
+      return
+    }
+    gmClass2Job?.cancel()
+    gmClass2Job = viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+          isRunningGmClass2 = true,
+          gmClass2ProgressText = "$label: 0/${commands.size}...",
+          gmClass2LogLines = emptyList(),
+        )
+      }
+      val res = DeviceManager.sendAtCommandSequence(
+        device = adapter,
+        commands = commands,
+        context = context ?: appContext,
+        onProgress = { idx, total, cmd, reply ->
+          _uiState.update { curr ->
+            curr.copy(
+              gmClass2ProgressText = "$label: $idx/$total ($cmd)",
+              gmClass2LogLines = (curr.gmClass2LogLines + "TX> $cmd -> RX< $reply").takeLast(300),
+            )
+          }
+        }
+      )
+      res.onSuccess { lines ->
+        val msg = "$label complete (${lines.size} command(s) sent over ${adapter.name})"
+        _uiState.update {
+          it.copy(
+            isRunningGmClass2 = false,
+            gmClass2ProgressText = msg,
+            gmClass2LogLines = lines.takeLast(300),
+            uiMessage = UiMessage(msg, isError = false),
+          )
+        }
+      }.onFailure { err ->
+        val msg = err.message ?: "$label failed"
+        _uiState.update {
+          it.copy(
+            isRunningGmClass2 = false,
+            gmClass2ProgressText = msg,
+            uiMessage = UiMessage(msg, isError = true),
+          )
+        }
+      }
+    }
+  }
+
+  fun stopObdCommandSequence() {
+    gmClass2Job?.cancel()
+    gmClass2Job = null
+    _uiState.update {
+      it.copy(
+        isRunningGmClass2 = false,
+        gmClass2ProgressText = "GM Class 2 sequence stopped",
+      )
+    }
   }
 
   private fun getOrCreatePlayBillingManager(context: Context): PlayBillingManager {

@@ -1,5 +1,35 @@
 # HexBin Release Notes
 
+## Version 42.0 (Build 42) — December 30, 2026
+
+**Package:** `com.aistudio.bineditor.zqmvxr`
+
+### Highlights
+- **GM Class 2 VPW (SAE J1850) AT Init, Mode 09 Info & Node `0x98` Sweep:**
+  - Added pure protocol builders in `:shared` for the 5-command GM Class 2 VPW init (`AT D`, `AT AL`, `AT H1`, `AT S1`, `AT TP 2`), OBD-II Mode 09 queries (`AT SH 68 6A F1`, `09 02`, `09 04`, `09 06`), and the Node `0x98` dynamic read sweep (`AT SH 6C 98 F1`, `20`, `2CFE4A37013701`–`2CFE4A38003800`, 256 frames / 267 total).
+  - Updated spaced AT command timeouts (`AT D`, `AT TP 2`, `09`, `2C`) and echo banner filtering.
+  - Added real wire-I/O cancellable sequence runners with live TX/RX logs and Stop controls on both Android (USB OTG / Bluetooth SPP) and Windows Desktop (COM serial).
+- **Prominent `ECM Read` Button:**
+  - Added a dedicated, high-visibility **ECM Read** button to the main Android toolbar, the Windows Desktop top bar, and inside the diagnostics workspace / GM Class 2 panel on both platforms.
+- **Cross-Platform Version Alignment (`42.0` / `42.0.0`):**
+  - Synced Android (`versionCode = 42`, `versionName = "42.0"`), Windows Desktop (`packageVersion = "42.0.0"`), Windows download filenames (`HexBin_v42_Windows_Program.zip` & `HexBin_v42_Windows_Installer.bat`), install directory (`%LOCALAPPDATA%\HexBin_v42`), shortcuts (`HexBin v42.0 WinOLS.lnk`), `.bat` launchers, `README.md`, and `RELEASE_NOTES.md`.
+
+---
+
+### Google Play Console Release Notes (Paste Only This Block)
+
+```xml
+<en-US>
+Version 42.0 adds GM Class 2 VPW tools and a direct ECM Read button:
+• Added 5-command VPW init (AT D/AL/H1/S1/TP 2) and Mode 09 info queries.
+• Added Node 0x98 2CFE4A 3701–3800 sweep with live TX/RX log and Stop button.
+• Added a prominent ECM Read button to the toolbar and diagnostics view.
+• Upgraded Windows downloads and desktop package to v42.0.
+</en-US>
+```
+
+---
+
 ## Version 41.0 (Build 41) — December 26, 2026
 
 **Package:** `com.aistudio.bineditor.zqmvxr`

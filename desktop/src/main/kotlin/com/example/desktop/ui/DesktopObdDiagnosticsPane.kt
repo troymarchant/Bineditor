@@ -86,6 +86,9 @@ fun DesktopObdDiagnosticsPane(
   onClearAllFaults: () -> Unit,
   onBuildReportText: () -> String,
   onStatusNotice: (String) -> Unit,
+  onReadEcm: () -> Unit = {},
+  onRunAtSequence: (label: String, commands: List<String>) -> Unit = { _, _ -> },
+  onStopAtSequence: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val selectedDev = state.hardwareDevices.find { it.id == state.selectedHardwareId }
@@ -223,6 +226,15 @@ fun DesktopObdDiagnosticsPane(
             Text("Clear All DTCs", fontWeight = FontWeight.Black)
           }
 
+          Button(
+            onClick = onReadEcm,
+            enabled = !state.isScanningObd && !state.isAutoConnectingObdx && !state.isRunningAtSequence,
+            colors = ButtonDefaults.buttonColors(containerColor = DesktopColors.CyberCyan, contentColor = Color.Black),
+            modifier = Modifier.height(48.dp)
+          ) {
+            Text("ECM Read", fontWeight = FontWeight.Black)
+          }
+
           OutlinedButton(
             onClick = onRefreshAdapters,
             modifier = Modifier.height(48.dp)
@@ -242,6 +254,73 @@ fun DesktopObdDiagnosticsPane(
             modifier = Modifier.height(48.dp)
           ) {
             Text("Copy Report")
+          }
+        }
+
+        // GM Class 2 VPW (J1850) AT Init, Mode 09 & Node 0x98 2CFE4A Sweep Controls
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+          border = BorderStroke(1.dp, DesktopColors.CyberCyan.copy(alpha = 0.4f)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+              text = "GM Class 2 VPW (J1850) • AT D/AL/H1/S1/TP 2 • Mode 09 (02/04/06) • 2CFE4A 3701–3800",
+              fontSize = 11.sp,
+              fontFamily = FontFamily.Monospace,
+              fontWeight = FontWeight.Bold,
+              color = DesktopColors.CyberCyan
+            )
+            val comReady = state.activeComPortName != null
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              OutlinedButton(
+                onClick = { onRunAtSequence("GM Class 2 Init (5 AT)", ObdxProtocol.buildGmClass2VpwInitCommands()) },
+                enabled = comReady && !state.isRunningAtSequence,
+                modifier = Modifier.height(40.dp)
+              ) { Text("Init (5 AT)", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+              OutlinedButton(
+                onClick = { onRunAtSequence("Mode 09 Info", ObdxProtocol.buildMode09InfoSequence()) },
+                enabled = comReady && !state.isRunningAtSequence,
+                modifier = Modifier.height(40.dp)
+              ) { Text("Mode 09 Info", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+              OutlinedButton(
+                onClick = { onRunAtSequence("Node 98 2CFE4A Sweep", ObdxProtocol.buildGmClass2DynamicReadRangeCommands()) },
+                enabled = comReady && !state.isRunningAtSequence,
+                modifier = Modifier.height(40.dp)
+              ) { Text("2CFE4A 3701–3800", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+              Button(
+                onClick = { onRunAtSequence("GM Class 2 Full (267)", ObdxProtocol.buildGmClass2VpwFullSequence()) },
+                enabled = comReady && !state.isRunningAtSequence,
+                colors = ButtonDefaults.buttonColors(containerColor = DesktopColors.NeonEmerald, contentColor = Color.Black),
+                modifier = Modifier.height(40.dp)
+              ) { Text("Run All (267)", fontSize = 11.sp, fontWeight = FontWeight.Black) }
+              if (state.isRunningAtSequence) {
+                Button(
+                  onClick = onStopAtSequence,
+                  colors = ButtonDefaults.buttonColors(containerColor = DesktopColors.NeonRose, contentColor = Color.White),
+                  modifier = Modifier.height(40.dp)
+                ) { Text("Stop", fontSize = 11.sp, fontWeight = FontWeight.Black) }
+              }
+            }
+            if (state.isRunningAtSequence) {
+              LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = DesktopColors.CyberCyan)
+            }
+            if (state.atSequenceProgressText.isNotBlank()) {
+              Text(
+                text = state.atSequenceProgressText,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                color = DesktopColors.NeonEmerald
+              )
+            }
+            if (!comReady) {
+              Text(
+                text = "Open a Windows COM port above to transmit GM Class 2 VPW sequences over real hardware.",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
           }
         }
       }

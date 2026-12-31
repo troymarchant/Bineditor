@@ -647,7 +647,12 @@ fun WindowsComPortPanel(
             Text("Send AT", fontSize = 11.sp, fontWeight = FontWeight.Bold)
           }
           DesktopHorizontalScrollRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-            listOf("ATZ", "ATI", "AT@1", "ATRV", "0101").forEach { preset ->
+            (
+              listOf("ATZ", "ATI", "AT@1", "ATRV", "0101") +
+                ObdxProtocol.buildGmClass2VpwInitCommands() +
+                ObdxProtocol.buildMode09InfoSequence() +
+                listOf("AT SH 6C 98 F1", "20")
+              ).forEach { preset ->
               FilterChip(
                 selected = false,
                 onClick = {

@@ -215,7 +215,7 @@ fun main(args: Array<String>) {
   Window(
     onCloseRequest = ::exitAndSaveWorkspace,
     state = mainWindowState,
-    title = "HexBin v41.0 Windows 10/11 Workstation — ${state.fileName}${if (state.isModified) "*" else ""}",
+    title = "HexBin v42.0 Windows 10/11 Workstation — ${state.fileName}${if (state.isModified) "*" else ""}",
     onPreviewKeyEvent = { event ->
       if (event.type != KeyEventType.KeyDown) return@Window false
       val ctrl = event.isCtrlPressed
@@ -345,6 +345,10 @@ fun main(args: Array<String>) {
             OutlinedButton(onClick = { controller.undo() }, enabled = state.canUndo) { Text("Undo", fontSize = 11.sp) }
             OutlinedButton(onClick = { controller.repairAllChecksums() }) { Text("Fix Checksums", fontSize = 11.sp, color = DesktopColors.NeonEmerald) }
             OutlinedButton(onClick = { showBatchModal = true }) { Text("Batch & Macros", fontSize = 11.sp, color = DesktopColors.NeonPurple) }
+            Button(
+              onClick = { showHardwareModal = true },
+              colors = ButtonDefaults.buttonColors(containerColor = DesktopColors.CyberCyan, contentColor = Color.Black),
+            ) { Text("ECM Read", fontSize = 11.sp, fontWeight = FontWeight.Black) }
             OutlinedButton(onClick = { showHardwareModal = true }) { Text("Read/Write ECM", fontSize = 11.sp, color = DesktopColors.NeonAmber) }
             OutlinedButton(onClick = { controller.toggleDarkTheme() }) {
               Text(if (state.isDarkTheme) "Light Theme" else "Dark Theme", fontSize = 11.sp)
@@ -868,7 +872,10 @@ private fun DesktopCenterTabContent(
       onReadAllFaults = { controller.scanObdxDiagnostics() },
       onClearAllFaults = { controller.clearAllObdFaults() },
       onBuildReportText = { controller.buildObdReportText() },
-      onStatusNotice = { controller.setStatus(it) }
+      onStatusNotice = { controller.setStatus(it) },
+      onReadEcm = onOpenHardwareModal,
+      onRunAtSequence = { label, commands -> controller.runAtCommandSequence(label, commands) },
+      onStopAtSequence = { controller.stopAtCommandSequence() }
     )
   }
 }

@@ -121,7 +121,7 @@ data class DesktopWorkstationState(
   val canRedo: Boolean = false,
   val recentFiles: List<String> = emptyList(),
   val isDarkTheme: Boolean = true,
-  val statusMessage: String = "HexBin v41.0 Windows Workstation ready",
+  val statusMessage: String = "HexBin v42.0 Windows Workstation ready",
   val centerTab: DesktopCenterTab = DesktopCenterTab.OVERVIEW,
   val openTabWindows: Set<DesktopCenterTab> = emptySet(),
   val isPopout3DOpen: Boolean = false,
@@ -137,6 +137,9 @@ data class DesktopWorkstationState(
   val activeComPortBaud: Int? = null,
   val isOpeningComPort: Boolean = false,
   val lastComAtResponse: String = "",
+  val isRunningAtSequence: Boolean = false,
+  val atSequenceProgressText: String = "",
+  val atSequenceLogLines: List<String> = emptyList(),
   val searchQuery: String = "",
   val searchKind: BinarySearchKind = BinarySearchKind.HEX_PATTERN,
   val searchMatches: List<BinarySearchMatch> = emptyList(),
@@ -152,6 +155,7 @@ class DesktopWorkstationController(
   private val undoStack = ArrayDeque<ByteArray>(32)
   private val redoStack = ArrayDeque<ByteArray>(32)
   private var btScanJob: Job? = null
+  private var atSequenceJob: Job? = null
 
   init {
     val prefs = WindowsWorkspaceStorage.loadPreferences()
@@ -819,6 +823,66 @@ class DesktopWorkstationController(
           statusMessage = text,
         )
       }
+    }
+  }
+
+  fun runAtCommandSequence(label: String, commands: List<String>): Job? {
+    if (commands.isEmpty() || _state.value.isRunningAtSequence) return null
+    atSequenceJob?.cancel()
+    atSequenceJob = scope.launch {
+      _state.update {
+        it.copy(
+          isRunningAtSequence = true,
+          atSequenceProgressText = "$label: 0/${commands.size}...",
+          atSequenceLogLines = emptyList(),
+        )
+      }
+      val res = WindowsHardwareBridge.sendAtCommandSequenceOnActivePort(
+        commands = commands,
+        onProgress = { idx, total, cmd, reply ->
+          _state.update { curr ->
+            curr.copy(
+              atSequenceProgressText = "$label: $idx/$total ($cmd)",
+              lastComAtResponse = "TX> $cmd -> RX< $reply",
+              atSequenceLogLines = (curr.atSequenceLogLines + "TX> $cmd -> RX< $reply").takeLast(300),
+            )
+          }
+        }
+      )
+      res.onSuccess { lines ->
+        val msg = "$label complete (${lines.size} command(s))"
+        _state.update {
+          it.copy(
+            isRunningAtSequence = false,
+            atSequenceProgressText = msg,
+            atSequenceLogLines = lines.takeLast(300),
+            statusMessage = msg,
+          )
+        }
+      }.onFailure { err ->
+        val msg = err.message ?: "$label failed"
+        _state.update {
+          it.copy(
+            isRunningAtSequence = false,
+            atSequenceProgressText = msg,
+            lastComAtResponse = msg,
+            statusMessage = msg,
+          )
+        }
+      }
+    }
+    return atSequenceJob
+  }
+
+  fun stopAtCommandSequence() {
+    atSequenceJob?.cancel()
+    atSequenceJob = null
+    _state.update {
+      it.copy(
+        isRunningAtSequence = false,
+        atSequenceProgressText = "AT sequence stopped",
+        statusMessage = "AT sequence stopped",
+      )
     }
   }
 

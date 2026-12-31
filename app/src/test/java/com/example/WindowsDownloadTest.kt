@@ -34,7 +34,7 @@ class WindowsDownloadTest {
       maps = emptyList(),
       stats = null,
     )
-    assertEquals("HexBin_v41_Windows_Program.zip", zipArtifact.fileName)
+    assertEquals("HexBin_v42_Windows_Program.zip", zipArtifact.fileName)
     val savedZip = WindowsDownloadManager.saveArtifactToDownloads(context, zipArtifact)
     assertNotNull("Saved URI must be populated", savedZip.savedUri)
     assertNotNull("Share URI must be populated", savedZip.shareUri)
@@ -95,7 +95,7 @@ class WindowsDownloadTest {
 
     val savedBat = WindowsDownloadManager.saveArtifactToDownloads(context, batArtifact)
     assertNotNull(savedBat.savedUri)
-    assertTrue(savedBat.displayPath.contains("HexBin_v41_Windows_Installer.bat"))
+    assertTrue(savedBat.displayPath.contains("HexBin_v42_Windows_Installer.bat"))
     val extBat = File(
       File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "HexBin"),
       batArtifact.fileName
@@ -111,7 +111,7 @@ class WindowsDownloadTest {
     assertEquals(zipArtifact.bytes.size.toLong(), manualDestFile.length())
     assertTrue(manualDestFile.readBytes().contentEquals(zipArtifact.bytes))
 
-    val safUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2FHexBin_v41_Windows_Program.zip")
+    val safUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2FHexBin_v42_Windows_Program.zip")
     val safRecord = WindowsDownloadManager.createSavedRecordFromUri(context, zipArtifact, safUri)
     assertEquals(safUri, safRecord.savedUri)
     assertNotNull(safRecord.shareUri)

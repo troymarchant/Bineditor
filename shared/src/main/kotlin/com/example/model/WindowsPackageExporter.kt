@@ -14,7 +14,7 @@ data class WindowsDownloadArtifact(
 )
 
 /**
- * Builds downloadable native Windows 10/11 v41.0 desktop program packages (.zip and standalone .bat/.ps1)
+ * Builds downloadable native Windows 10/11 v42.0 desktop program packages (.zip and standalone .bat/.ps1)
  * powered by built-in .NET Windows Forms + GDI+ (no external runtimes required on Windows).
  * Every workspace tab opens inside scrollable main views and in its own dedicated scrollable
  * full-screen window when clicked. Zero simulations — hardware diagnostics use live COM/OBDX Pro VT I/O.
@@ -48,7 +48,7 @@ $script:ObdxBanner = ""
 $script:IsRefreshing = $false
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "HexBin v41.0 - WinOLS ECU & Read/Write ECM Workbench (Windows 10/11 Desktop)"
+$form.Text = "HexBin v42.0 - WinOLS ECU & Read/Write ECM Workbench (Windows 10/11 Desktop)"
 $form.Size = New-Object System.Drawing.Size(1340, 820)
 $form.MinimumSize = New-Object System.Drawing.Size(900, 600)
 $form.StartPosition = "CenterScreen"
@@ -103,7 +103,7 @@ $lblInfo.Location = New-Object System.Drawing.Point(698, 14)
 $lblInfo.Size = New-Object System.Drawing.Size(580, 20)
 $lblInfo.Font = New-Object System.Drawing.Font("Consolas", 9)
 $lblInfo.ForeColor = [System.Drawing.Color]::FromArgb(34, 211, 238)
-$lblInfo.Text = "HexBin v41.0 Ready - Open a .BIN or Read/Write ECM via OBDX Pro VT / VCX Nano"
+$lblInfo.Text = "HexBin v42.0 Ready - Open a .BIN or Read/Write ECM via OBDX Pro VT / VCX Nano"
 
 $toolbar.Controls.AddRange(@($btnOpen, $btnSave, $btnFixCrc, $btnExportCsv, $btnTheme, $lblWord, $cmbWord, $lblInfo))
 
@@ -343,7 +343,7 @@ function Build-StringsExtractText([byte[]]$bytes) {
 
 function Build-DependencyGraphText([byte[]]$bytes) {
     $sb = New-Object System.Text.StringBuilder
-    $null = $sb.AppendLine("ECU PARAMETER DEPENDENCY FLOWCHART (HexBin v41.0)")
+    $null = $sb.AppendLine("ECU PARAMETER DEPENDENCY FLOWCHART (HexBin v42.0)")
     $null = $sb.AppendLine("==========================================================")
     $null = $sb.AppendLine("[RPM / MAP Load Axis @ 0x00D0] ---> [Main VE Airflow Table @ 0x0040]")
     $null = $sb.AppendLine("[Main VE Airflow     @ 0x0040] ---> [Target AFR / Lambda   @ 0x0110]")
@@ -480,7 +480,7 @@ function Decode-Iso15031DtcList([string]$raw, [string]$expectedSidHex, [string]$
 
 function Invoke-LiveObdxProbe([string]$preferredPort = "") {
     $log = New-Object System.Text.StringBuilder
-    $null = $log.AppendLine("HexBin v41.0 OBDX Pro VT & VCX Nano Dedicated Diagnostics Workspace")
+    $null = $log.AppendLine("HexBin v42.0 OBDX Pro VT & VCX Nano Dedicated Diagnostics Workspace")
     $null = $log.AppendLine("Zero-Simulation Policy: Strictly real COM / ELM / OBDX Pro VT wire I/O.")
     $null = $log.AppendLine("========================================================================")
 
@@ -589,7 +589,7 @@ function Confirm-ClearAllDtcsSafetyDialog([string]$portLabel) {
         "Proceed to Clear All DTCs now?"
     $res = [System.Windows.Forms.MessageBox]::Show(
         $msg,
-        "HexBin v41.0 - Clear All DTCs Safety Confirmation",
+        "HexBin v42.0 - Clear All DTCs Safety Confirmation",
         [System.Windows.Forms.MessageBoxButtons]::YesNo,
         [System.Windows.Forms.MessageBoxIcon]::Warning
     )
@@ -647,7 +647,7 @@ function Open-FullScreenTabWindow($tabKey, $tabTitle) {
     }
 
     $tabForm = New-Object System.Windows.Forms.Form
-    $tabForm.Text = "HexBin v41.0 Fullscreen - $tabTitle"
+    $tabForm.Text = "HexBin v42.0 Fullscreen - $tabTitle"
     $tabForm.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
     $tabForm.WindowState = [System.Windows.Forms.FormWindowState]::Maximized
     $tabForm.StartPosition = "Manual"
@@ -667,7 +667,7 @@ function Open-FullScreenTabWindow($tabKey, $tabTitle) {
     $fsTitle.Size = New-Object System.Drawing.Size(760, 24)
     $fsTitle.Font = New-Object System.Drawing.Font("Segoe UI", 12, [System.Drawing.FontStyle]::Bold)
     $fsTitle.ForeColor = if ($script:IsDarkMode) { [System.Drawing.Color]::FromArgb(34, 211, 238) } else { [System.Drawing.Color]::FromArgb(2, 132, 199) }
-    $fsTitle.Text = "HEXBIN v41.0 FULLSCREEN TAB  |  $tabTitle"
+    $fsTitle.Text = "HEXBIN v42.0 FULLSCREEN TAB  |  $tabTitle"
 
     $fsCloseBtn = New-Object System.Windows.Forms.Button
     $fsCloseBtn.Text = "Close Fullscreen (Esc)"
@@ -802,7 +802,7 @@ function Open-FullScreenTabWindow($tabKey, $tabTitle) {
             $sha = ([System.BitConverter]::ToString(([System.Security.Cryptography.SHA256]::Create()).ComputeHash($b))).Replace("-", "").ToLower()
             switch ($tabKey) {
                 "overview" {
-                    $fsText.Text = "HEXBIN v41.0 WORKSTATION - FULLSCREEN OVERVIEW`r`n================================================`r`nFile Path:   $($script:CurrentFile)`r`nSize Bytes:  $($b.Length) bytes`r`nCRC32-LE:    0x$($crc.ToString('X8'))`r`nMD5 Digest:  $md5`r`nSHA-256:     $sha`r`nWord Mode:   $($cmbWord.SelectedItem)`r`n`r`nByte Range Translator @ Selected Offset:`r`n" + (Build-ByteTranslationText $b $script:SelectedOffset $script:RangeLength) + "`r`n`r`nFirst 512 Bytes Preview:`r`n" + (Build-HexDumpText $b 512)
+                    $fsText.Text = "HEXBIN v42.0 WORKSTATION - FULLSCREEN OVERVIEW`r`n================================================`r`nFile Path:   $($script:CurrentFile)`r`nSize Bytes:  $($b.Length) bytes`r`nCRC32-LE:    0x$($crc.ToString('X8'))`r`nMD5 Digest:  $md5`r`nSHA-256:     $sha`r`nWord Mode:   $($cmbWord.SelectedItem)`r`n`r`nByte Range Translator @ Selected Offset:`r`n" + (Build-ByteTranslationText $b $script:SelectedOffset $script:RangeLength) + "`r`n`r`nFirst 512 Bytes Preview:`r`n" + (Build-HexDumpText $b 512)
                 }
                 "hex" {
                     $fsText.Text = (Build-ByteTranslationText $b $script:SelectedOffset $script:RangeLength) + "`r`n`r`n" + (Build-HexDumpText $b 65536)
@@ -934,7 +934,7 @@ $btnSave.Add_Click({
     $dlg.FileName = if ($script:CurrentFile) { [System.IO.Path]::GetFileName($script:CurrentFile) } else { "calibration_out.bin" }
     if ($dlg.ShowDialog() -eq "OK") {
         [System.IO.File]::WriteAllBytes($dlg.FileName, $script:BinBytes)
-        [System.Windows.Forms.MessageBox]::Show("Saved $($script:BinBytes.Length) bytes to $($dlg.FileName)", "HexBin v41.0 Windows")
+        [System.Windows.Forms.MessageBox]::Show("Saved $($script:BinBytes.Length) bytes to $($dlg.FileName)", "HexBin v42.0 Windows")
     }
 })
 
@@ -947,7 +947,7 @@ $btnFixCrc.Add_Click({
     $crcBytes = [BitConverter]::GetBytes([uint32]$crc)
     [Array]::Copy($crcBytes, 0, $script:BinBytes, $bodyLen, 4)
     Refresh-Views
-    [System.Windows.Forms.MessageBox]::Show("Repaired trailing CRC32-LE (0x$($crc.ToString('X8')))", "HexBin v41.0 Checksum")
+    [System.Windows.Forms.MessageBox]::Show("Repaired trailing CRC32-LE (0x$($crc.ToString('X8')))", "HexBin v42.0 Checksum")
 })
 
 $btnExportCsv.Add_Click({
@@ -962,7 +962,7 @@ $btnExportCsv.Add_Click({
             $null = $sb.AppendLine(("0x{0:X4},0x{1:X2},{2}" -f $i, $script:BinBytes[$i], $script:BinBytes[$i]))
         }
         [System.IO.File]::WriteAllText($dlg.FileName, $sb.ToString())
-        [System.Windows.Forms.MessageBox]::Show("Exported CSV to $($dlg.FileName)", "HexBin v41.0 Windows")
+        [System.Windows.Forms.MessageBox]::Show("Exported CSV to $($dlg.FileName)", "HexBin v42.0 Windows")
     }
 })
 
@@ -1038,7 +1038,7 @@ if (Test-Path $autoBin) {
   fun buildWindowsBatLauncher(): String {
     return """@echo off
 setlocal
-title HexBin v41.0 - WinOLS Windows Desktop
+title HexBin v42.0 - WinOLS Windows Desktop
 cd /d "%~dp0"
 if not exist "%~dp0HexBin_WinOLS_Desktop.ps1" (
   echo [ERROR] HexBin_WinOLS_Desktop.ps1 was not found next to this launcher.
@@ -1066,8 +1066,8 @@ exit /b 0
 setlocal
 cd /d "%~dp0"
 set "HEXBIN_DIR=%~dp0"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "${'$'}ErrorActionPreference='Stop'; ${'$'}ws = New-Object -ComObject WScript.Shell; ${'$'}dir = ${'$'}env:HEXBIN_DIR.TrimEnd('\'); ${'$'}s = ${'$'}ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\HexBin v41.0 WinOLS.lnk'); ${'$'}s.TargetPath = Join-Path ${'$'}dir 'Launch_HexBin_Windows.bat'; ${'$'}s.WorkingDirectory = ${'$'}dir; ${'$'}s.Description = 'HexBin v41.0 WinOLS ECU Calibration, Read/Write ECM and OBDX Diagnostics Workbench'; ${'$'}s.Save()"
-echo Created Desktop shortcut: HexBin v41.0 WinOLS
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "${'$'}ErrorActionPreference='Stop'; ${'$'}ws = New-Object -ComObject WScript.Shell; ${'$'}dir = ${'$'}env:HEXBIN_DIR.TrimEnd('\'); ${'$'}s = ${'$'}ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\HexBin v42.0 WinOLS.lnk'); ${'$'}s.TargetPath = Join-Path ${'$'}dir 'Launch_HexBin_Windows.bat'; ${'$'}s.WorkingDirectory = ${'$'}dir; ${'$'}s.Description = 'HexBin v42.0 WinOLS ECU Calibration, Read/Write ECM and OBDX Diagnostics Workbench'; ${'$'}s.Save()"
+echo Created Desktop shortcut: HexBin v42.0 WinOLS
 pause
 exit /b 0
 """.replace("\n", "\r\n")
@@ -1088,7 +1088,7 @@ pause
   }
 
   fun buildWindowsReadme(activeFileName: String, stats: BinaryStats?): String {
-    return """HexBin v41.0 — Windows Desktop Full Scrollable Multi-Window, Read/Write ECM & OBDX Edition
+    return """HexBin v42.0 — Windows Desktop Full Scrollable Multi-Window, Read/Write ECM & OBDX Edition
 ==================================================================================================
 
 A. Full Compose Multiplatform Desktop Installer (.MSI / .EXE):
@@ -1103,12 +1103,12 @@ A. Full Compose Multiplatform Desktop Installer (.MSI / .EXE):
 
 B. Instant Zero-Dependency WinForms Workbench (Included in this ZIP):
 1. Launch_HexBin_Windows.bat
-   -> Double-click to launch the Windows 10/11 v41.0 GUI immediately.
+   -> Double-click to launch the Windows 10/11 v42.0 GUI immediately.
       Click any tab (Overview, Hex & ASCII, 2D Cal Table, 2D Curve Plot,
       Dependency Graph, Strings, Checksums & CSV, OBDX Diagnostics)
       to open a dedicated scrollable full-screen window (press Esc to close).
 2. Create_Desktop_Shortcut.bat
-   -> Adds "HexBin v41.0 WinOLS" icon directly to your Windows Desktop.
+   -> Adds "HexBin v42.0 WinOLS" icon directly to your Windows Desktop.
 3. HexBin_WinOLS_Desktop.ps1
    -> Native Windows PowerShell + .NET WinForms workbench featuring:
       * Dedicated OBDX Pro VT & VCX Nano Diagnostics Workspace (Auto-Connect, Scan Mode 01/03/07/0A DTCs,
@@ -1132,7 +1132,7 @@ Active File Checksums at Export Time:
   }
 
   /**
-   * Builds a complete self-contained Windows .ZIP archive (`HexBin_v41_Windows_Program.zip`)
+   * Builds a complete self-contained Windows .ZIP archive (`HexBin_v42_Windows_Program.zip`)
    * with the native Windows launcher, full-tab scrollable WinForms desktop GUI, desktop shortcut script,
    * active `.bin` dump, and exported MapPack CSV.
    */
@@ -1145,7 +1145,7 @@ Active File Checksums at Export Time:
     val cleanBinName = activeFileName.ifBlank { "calibration.bin" }
       .replace(Regex("[\\\\/:*?\"<>|]"), "_")
     val baseName = cleanBinName.substringBeforeLast(".").ifBlank { "hexbin" }
-    val zipFileName = "HexBin_v41_Windows_Program.zip"
+    val zipFileName = "HexBin_v42_Windows_Program.zip"
 
     val baos = ByteArrayOutputStream()
     ZipOutputStream(baos).use { zos ->
@@ -1180,14 +1180,14 @@ Active File Checksums at Export Time:
       fileName = zipFileName,
       mimeType = "application/zip",
       bytes = bytes,
-      summary = "Packaged $zipFileName (${String.format(Locale.US, "%.1f", bytes.size / 1024.0)} KB) with v41.0 all-tabs scrollable Windows GUI, Read/Write ECM, OBDX diagnostics, launcher, $cleanBinName & MapPack CSV"
+      summary = "Packaged $zipFileName (${String.format(Locale.US, "%.1f", bytes.size / 1024.0)} KB) with v42.0 all-tabs scrollable Windows GUI, Read/Write ECM, OBDX diagnostics, launcher, $cleanBinName & MapPack CSV"
     )
   }
 
   /**
    * Generates a single standalone self-extracting Windows `.bat` installer/launcher
    * that reads the chunked Base64 payload embedded inside itself (avoiding cmd.exe's 8,191-char limit),
-   * writes `HexBin_WinOLS_Desktop.ps1` to `%LOCALAPPDATA%\HexBin_v41`, verifies non-zero size, and launches it.
+   * writes `HexBin_WinOLS_Desktop.ps1` to `%LOCALAPPDATA%\HexBin_v42`, verifies non-zero size, and launches it.
    */
   fun buildSingleFileWindowsInstallerBat(activeFileName: String): WindowsDownloadArtifact {
     @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
@@ -1197,18 +1197,18 @@ Active File Checksums at Export Time:
     val chunkedBase64 = psBase64.chunked(120).joinToString("\r\n")
     val header = $$"""@echo off
 setlocal
-title HexBin v41.0 Windows Installer and Launcher
-set "INSTALL_DIR=%LOCALAPPDATA%\HexBin_v41"
+title HexBin v42.0 Windows Installer and Launcher
+set "INSTALL_DIR=%LOCALAPPDATA%\HexBin_v42"
 set "HEXBIN_BAT=%~f0"
 if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
-echo Installing HexBin v41.0 Windows Desktop into "%INSTALL_DIR%"...
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $lines=[System.IO.File]::ReadAllLines($env:HEXBIN_BAT); $idx=-1; for ($i=0; $i -lt $lines.Length; $i++) { if ($lines[$i].Trim() -eq ':: ===HEXBIN_PAYLOAD_BEGIN===') { $idx=$i; break } }; if ($idx -lt 0 -or $idx -ge ($lines.Length - 1)) { throw 'Embedded HexBin payload marker not found.' }; $b64=($lines[($idx+1)..($lines.Length-1)] -join '') -replace '\s+',''; $raw=[System.Convert]::FromBase64String($b64); if ($raw.Length -le 0) { throw 'Decoded HexBin script is empty.' }; $outPs=Join-Path $env:INSTALL_DIR 'HexBin_WinOLS_Desktop.ps1'; [System.IO.File]::WriteAllBytes($outPs,$raw); $ws=New-Object -ComObject WScript.Shell; $s=$ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\HexBin v41.0 WinOLS.lnk'); $s.TargetPath='powershell.exe'; $s.Arguments='-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File ' + [char]34 + $outPs + [char]34; $s.Description='HexBin v41.0 WinOLS ECU Calibration Workbench'; $s.Save() } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"
+echo Installing HexBin v42.0 Windows Desktop into "%INSTALL_DIR%"...
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $lines=[System.IO.File]::ReadAllLines($env:HEXBIN_BAT); $idx=-1; for ($i=0; $i -lt $lines.Length; $i++) { if ($lines[$i].Trim() -eq ':: ===HEXBIN_PAYLOAD_BEGIN===') { $idx=$i; break } }; if ($idx -lt 0 -or $idx -ge ($lines.Length - 1)) { throw 'Embedded HexBin payload marker not found.' }; $b64=($lines[($idx+1)..($lines.Length-1)] -join '') -replace '\s+',''; $raw=[System.Convert]::FromBase64String($b64); if ($raw.Length -le 0) { throw 'Decoded HexBin script is empty.' }; $outPs=Join-Path $env:INSTALL_DIR 'HexBin_WinOLS_Desktop.ps1'; [System.IO.File]::WriteAllBytes($outPs,$raw); $ws=New-Object -ComObject WScript.Shell; $s=$ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\HexBin v42.0 WinOLS.lnk'); $s.TargetPath='powershell.exe'; $s.Arguments='-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File ' + [char]34 + $outPs + [char]34; $s.Description='HexBin v42.0 WinOLS ECU Calibration Workbench'; $s.Save() } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"
 if %ERRORLEVEL% NEQ 0 (
   echo Installation failed with exit code %ERRORLEVEL%.
   pause
   exit /b %ERRORLEVEL%
 )
-echo Installation complete! Starting HexBin v41.0 Windows Edition...
+echo Installation complete! Starting HexBin v42.0 Windows Edition...
 start "" powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File "%INSTALL_DIR%\HexBin_WinOLS_Desktop.ps1"
 exit /b 0
 :: ===HEXBIN_PAYLOAD_BEGIN===
@@ -1217,10 +1217,10 @@ exit /b 0
     val script = header + chunkedBase64 + "\r\n"
     val bytes = script.toByteArray(StandardCharsets.UTF_8)
     return WindowsDownloadArtifact(
-      fileName = "HexBin_v41_Windows_Installer.bat",
+      fileName = "HexBin_v42_Windows_Installer.bat",
       mimeType = "application/octet-stream",
       bytes = bytes,
-      summary = "Generated standalone v41.0 Windows installer (${String.format(Locale.US, "%.1f", bytes.size / 1024.0)} KB)"
+      summary = "Generated standalone v42.0 Windows installer (${String.format(Locale.US, "%.1f", bytes.size / 1024.0)} KB)"
     )
   }
 
@@ -1230,7 +1230,7 @@ exit /b 0
       fileName = "HexBin_WinOLS_Desktop.ps1",
       mimeType = "text/plain",
       bytes = bytes,
-      summary = "Generated v41.0 standalone PowerShell WinForms app (${String.format(Locale.US, "%.1f", bytes.size / 1024.0)} KB)"
+      summary = "Generated v42.0 standalone PowerShell WinForms app (${String.format(Locale.US, "%.1f", bytes.size / 1024.0)} KB)"
     )
   }
 }

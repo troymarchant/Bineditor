@@ -21,6 +21,8 @@ import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.WinReg
 import com.sun.jna.ptr.IntByReference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -492,6 +494,37 @@ object WindowsHardwareBridge : HardwareTransport {
       val cleanCmd = command.trim()
       val reply = sendSerialObdCommand(port, cleanCmd, ObdxProtocol.commandTimeoutMs(cleanCmd, isBluetooth = false))
       "[$portName] TX> $cleanCmd  |  RX< ${reply.ifBlank { "<TIMEOUT>" }}"
+    }
+  }
+
+  /**
+   * Sends an ordered sequence of AT / GM Class 2 VPW / OBD commands over the currently open
+   * Windows COM port session, streaming live TX/RX progress and respecting coroutine cancellation.
+   */
+  suspend fun sendAtCommandSequenceOnActivePort(
+    commands: List<String>,
+    onProgress: (index: Int, total: Int, command: String, reply: String) -> Unit = { _, _, _, _ -> },
+  ): Result<List<String>> = withContext(Dispatchers.IO) {
+    val cleanCmds = commands.map { it.trim() }.filter { it.isNotEmpty() }
+    if (cleanCmds.isEmpty()) return@withContext Result.success(emptyList())
+    val (port, portName) = synchronized(comPortLock) {
+      val p = activeComPort
+      val n = activeComPortName
+      if (p != null && p.isOpen && n != null) p to n else null
+    } ?: return@withContext Result.failure(
+      IllegalStateException("No Windows COM port is currently open. Open a COM port first.")
+    )
+    runCatching {
+      val lines = ArrayList<String>(cleanCmds.size)
+      for ((idx, cmd) in cleanCmds.withIndex()) {
+        currentCoroutineContext().ensureActive()
+        val rawReply = sendSerialObdCommand(port, cmd, ObdxProtocol.commandTimeoutMs(cmd, isBluetooth = false))
+        val compact = rawReply.replace("\n", " ").trim().ifBlank { "<TIMEOUT>" }
+        val line = "[$portName] TX> $cmd -> RX< $compact"
+        lines.add(line)
+        onProgress(idx + 1, cleanCmds.size, cmd, compact)
+      }
+      lines
     }
   }
 

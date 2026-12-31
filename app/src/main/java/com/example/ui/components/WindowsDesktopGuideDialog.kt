@@ -116,11 +116,11 @@ fun WindowsDesktopGuideDialog(
             Spacer(modifier = Modifier.width(8.dp))
             Column {
               Text(
-                text = "Windows v41.0 Full Program Download & PC Support",
+                text = "Windows v42.0 Full Program Download & PC Support",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
               )
               Text(
-                text = "v41.0: Read/Write ECM + all 8 scrollable tabs + separate full-screen windows + VXDIAG VCX Nano primary & OBDX Pro VT + Byte Translator (zero simulations)",
+                text = "v42.0: Read/Write ECM + all 8 scrollable tabs + separate full-screen windows + VXDIAG VCX Nano primary & OBDX Pro VT + Byte Translator (zero simulations)",
                 style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
               )
             }
@@ -176,7 +176,7 @@ fun WindowsDesktopGuideDialog(
           when (selectedTab) {
             0 -> {
               Text(
-                text = "Direct Windows 10 / 11 v41.0 Full Program Downloads",
+                text = "Direct Windows 10 / 11 v42.0 Full Program Downloads",
                 style = MaterialTheme.typography.labelLarge.copy(color = NeonEmerald, fontWeight = FontWeight.Bold)
               )
 
@@ -275,7 +275,7 @@ fun WindowsDesktopGuideDialog(
               ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                   Text(
-                    text = "Portable Windows v41.0 Full Program Bundle (.ZIP)",
+                    text = "Portable Windows v42.0 Full Program Bundle (.ZIP)",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = NeonEmerald
@@ -300,7 +300,7 @@ fun WindowsDesktopGuideDialog(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                      text = if (isDownloadingWindows) "Saving to Downloads..." else "Download HexBin_v41_Windows_Program.zip",
+                      text = if (isDownloadingWindows) "Saving to Downloads..." else "Download HexBin_v42_Windows_Program.zip",
                       fontWeight = FontWeight.Bold
                     )
                   }
@@ -322,13 +322,13 @@ fun WindowsDesktopGuideDialog(
               ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                   Text(
-                    text = "1-File Windows v41.0 Installer (.BAT) & Script (.PS1)",
+                    text = "1-File Windows v42.0 Installer (.BAT) & Script (.PS1)",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = NeonAmber
                   )
                   Text(
-                    text = "Single self-extracting Windows v41.0 batch installer. Saves directly to Downloads/HexBin/ — copy to Windows 10/11 and double-click to install into %LOCALAPPDATA%\\HexBin_v41 with a Desktop shortcut.",
+                    text = "Single self-extracting Windows v42.0 batch installer. Saves directly to Downloads/HexBin/ — copy to Windows 10/11 and double-click to install into %LOCALAPPDATA%\\HexBin_v42 with a Desktop shortcut.",
                     fontSize = 12.sp
                   )
                   OutlinedButton(
@@ -341,7 +341,7 @@ fun WindowsDesktopGuideDialog(
                   ) {
                     Icon(Icons.Default.DesktopWindows, contentDescription = null, tint = NeonAmber)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Download HexBin_v41_Windows_Installer.bat", color = NeonAmber, fontWeight = FontWeight.Bold)
+                    Text("Download HexBin_v42_Windows_Installer.bat", color = NeonAmber, fontWeight = FontWeight.Bold)
                   }
                   OutlinedButton(
                     onClick = onDownloadStandalonePs1,

@@ -604,5 +604,37 @@ class SharedEnginesTest {
     val stm32Raw = "OK\r>".toByteArray(Charsets.US_ASCII)
     assertArrayEquals(stm32Raw, ObdxProtocol.stripFtdiModemStatus(stm32Raw, stm32Raw.size, vendorId = 0x0483))
   }
+
+  @Test
+  fun `ObdxProtocol builds exact GM Class 2 VPW init, Mode 09 info, and 2CFE4A 3701 to 3800 sweep`() {
+    val init5 = ObdxProtocol.buildGmClass2VpwInitCommands()
+    assertEquals(listOf("AT D", "AT AL", "AT H1", "AT S1", "AT TP 2"), init5)
+
+    val mode09 = ObdxProtocol.buildMode09InfoSequence()
+    assertEquals(listOf("AT SH 68 6A F1", "09 02", "09 04", "09 06"), mode09)
+
+    val node98Sweep = ObdxProtocol.buildGmClass2DynamicReadRangeCommands()
+    assertEquals(2 + 256, node98Sweep.size)
+    assertEquals("AT SH 6C 98 F1", node98Sweep[0])
+    assertEquals("20", node98Sweep[1])
+    assertEquals("2CFE4A37013701", node98Sweep[2])
+    assertEquals("2CFE4A37FF37FF", node98Sweep[256])
+    assertEquals("2CFE4A38003800", node98Sweep[257])
+
+    val full = ObdxProtocol.buildGmClass2VpwFullSequence()
+    assertEquals(5 + 4 + 2 + 256, full.size)
+    assertEquals("AT D", full.first())
+    assertEquals("2CFE4A38003800", full.last())
+
+    // Spaced AT and GM Class 2 timeouts
+    assertTrue(ObdxProtocol.commandTimeoutMs("AT D") >= 1500)
+    assertTrue(ObdxProtocol.commandTimeoutMs("AT TP 2") >= 1000)
+    assertTrue(ObdxProtocol.commandTimeoutMs("09 02") >= 1200)
+    assertTrue(ObdxProtocol.commandTimeoutMs("2CFE4A37013701") >= 1200)
+
+    // Echo filter ignores spaced GM Class 2 init commands
+    val banner = ObdxProtocol.extractFirmwareBanner("AT D", "AT AL", "AT H1", "AT S1", "AT TP 2", "OBDX Pro VT", "OK")
+    assertEquals("OBDX Pro VT", banner)
+  }
 }
 

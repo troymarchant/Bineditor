@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -930,6 +931,19 @@ fun MainScreen(
             Text("WinOLS Suite", fontSize = 11.sp, color = if (activeView == ExtendedMainView.WINOLS_STUDIO) Color.Black else CyberCyan, fontWeight = FontWeight.Bold)
           }
 
+          // Dedicated ECM Read button
+          Button(
+            onClick = {
+              initialEcmMode = EcmOperationMode.READ_ECM
+              showDevicesDialog = true
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
+            modifier = Modifier.height(30.dp).testTag("toolbar_ecm_read")
+          ) {
+            Icon(Icons.Default.FileDownload, contentDescription = "ECM Read", modifier = Modifier.height(14.dp).padding(end = 4.dp))
+            Text("ECM Read", fontSize = 11.sp, fontWeight = FontWeight.Black)
+          }
+
           // Read & Write ECM I/O Center
           FilledTonalButton(
             onClick = { showReadWriteDialog = true },
@@ -1767,6 +1781,16 @@ fun MainScreen(
               onWriteEcm = {
                 initialEcmMode = EcmOperationMode.WRITE_ECM
                 showDevicesDialog = true
+              },
+              isRunningGmClass2 = uiState.isRunningGmClass2,
+              gmClass2ProgressText = uiState.gmClass2ProgressText,
+              gmClass2LogLines = uiState.gmClass2LogLines,
+              onRunGmClass2Sequence = { label, commands ->
+                viewModel.runObdCommandSequence(label, commands, context)
+              },
+              onStopGmClass2Sequence = { viewModel.stopObdCommandSequence() },
+              onCopyGmClass2Log = {
+                copyToClipboard(uiState.gmClass2LogLines.joinToString("\n"), "GM Class 2 TX/RX Log")
               },
               modifier = Modifier.fillMaxSize()
             )

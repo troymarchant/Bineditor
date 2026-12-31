@@ -180,6 +180,9 @@ object ObdxProtocol {
     val ignoredEchoes = setOf(
       "AT",
       "ATD",
+      "AT D",
+      "AT AL",
+      "ATAL",
       "ATZ",
       "ATI",
       "ATE0",
@@ -188,8 +191,12 @@ object ObdxProtocol {
       "ATL1",
       "ATS0",
       "ATS1",
+      "AT S1",
       "ATH0",
       "ATH1",
+      "AT H1",
+      "AT TP 2",
+      "ATTP2",
       "ATAT0",
       "ATAT1",
       "ATAT2",
@@ -242,11 +249,13 @@ object ObdxProtocol {
     val btBonus = if (isBluetooth) 200 else 0
     return when {
       upper.isEmpty() -> 300 + btBonus
-      upper == "ATZ" || upper == "ATD" -> 1500 + btBonus
-      upper.startsWith("ATSP") -> 900 + btBonus
+      upper == "ATZ" || upper == "ATD" || upper == "AT D" -> 1500 + btBonus
+      upper.startsWith("ATSP") || upper.startsWith("ATTP") || upper.startsWith("AT TP") -> 1000 + btBonus
+      upper.startsWith("ATSH") || upper.startsWith("AT SH") -> 600 + btBonus
       upper == "ATI" || upper == "AT@1" -> 700 + btBonus
       upper.startsWith("AT") -> 600 + btBonus
       upper == "04" || upper.startsWith("14") -> 1200 + btBonus
+      upper.startsWith("09") || upper.startsWith("2C") -> 1200 + btBonus
       upper.startsWith("23") || upper.startsWith("36") -> 1200 + btBonus
       else -> 1100 + btBonus
     }
@@ -280,6 +289,71 @@ object ObdxProtocol {
     add("ATSP0")
     add("ATI")
     if (isVcxNano) add("AT@1")
+  }
+
+  /**
+   * The 5-command GM Class 2 (SAE J1850 VPW) adapter initialization sequence:
+   * defaults, allow long messages, headers on, spaces on, try protocol 2 (VPW).
+   */
+  fun buildGmClass2VpwInitCommands(): List<String> = listOf(
+    "AT D",
+    "AT AL",
+    "AT H1",
+    "AT S1",
+    "AT TP 2",
+  )
+
+  /**
+   * OBD-II Mode 09 vehicle information header & queries (VIN, Calibration ID, CVN).
+   */
+  fun buildMode09InfoSequence(): List<String> = listOf(
+    "AT SH 68 6A F1",
+    "09 02",
+    "09 04",
+    "09 06",
+  )
+
+  /**
+   * Builds GM Class 2 node header, optional session byte `20`, and `2CFE4A<addr><addr>` sweep
+   * commands from `startWord`..`endWord` inclusive (default `0x3701..0x3800`, 256 frames).
+   */
+  fun buildGmClass2DynamicReadRangeCommands(
+    targetNodeHex: String = "98",
+    startWord: Int = 0x3701,
+    endWord: Int = 0x3800,
+    includeSessionByte20: Boolean = true,
+  ): List<String> {
+    val cleanNode = targetNodeHex.trim().uppercase(Locale.US).padStart(2, '0').take(2)
+    val start = startWord.coerceIn(0x0000, 0xFFFF)
+    val end = endWord.coerceIn(start, 0xFFFF)
+    return buildList((end - start + 1) + 2) {
+      add("AT SH 6C $cleanNode F1")
+      if (includeSessionByte20) add("20")
+      for (word in start..end) {
+        add("2CFE4A%04X%04X".format(Locale.US, word, word))
+      }
+    }
+  }
+
+  /**
+   * Combined GM Class 2 VPW sequence: 5 AT init + 4 Mode 09 info + header/session + 256 `2CFE4A` frames.
+   */
+  fun buildGmClass2VpwFullSequence(
+    targetNodeHex: String = "98",
+    startWord: Int = 0x3701,
+    endWord: Int = 0x3800,
+    includeSessionByte20: Boolean = true,
+  ): List<String> = buildList {
+    addAll(buildGmClass2VpwInitCommands())
+    addAll(buildMode09InfoSequence())
+    addAll(
+      buildGmClass2DynamicReadRangeCommands(
+        targetNodeHex = targetNodeHex,
+        startWord = startWord,
+        endWord = endWord,
+        includeSessionByte20 = includeSessionByte20,
+      )
+    )
   }
 
   /**

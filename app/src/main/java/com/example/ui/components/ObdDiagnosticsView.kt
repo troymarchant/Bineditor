@@ -125,6 +125,12 @@ fun ObdDiagnosticsView(
   onCopyReport: () -> Unit,
   onReadEcm: () -> Unit = {},
   onWriteEcm: () -> Unit = {},
+  isRunningGmClass2: Boolean = false,
+  gmClass2ProgressText: String = "",
+  gmClass2LogLines: List<String> = emptyList(),
+  onRunGmClass2Sequence: (label: String, commands: List<String>) -> Unit = { _, _ -> },
+  onStopGmClass2Sequence: () -> Unit = {},
+  onCopyGmClass2Log: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -394,26 +400,27 @@ fun ObdDiagnosticsView(
       }
     }
 
-    // Read / Write ECM quick launch bar (USB OTG OBDX Pro VT / VXDIAG VCX Nano / BT SPP)
+    // Read / Write ECM action bar (USB OTG OBDX Pro VT / VXDIAG VCX Nano / BT SPP)
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-      OutlinedButton(
+      Button(
         onClick = onReadEcm,
-        enabled = !isScanningObd && !isAutoConnectingObdx,
+        enabled = !isScanningObd && !isAutoConnectingObdx && !isRunningGmClass2,
+        colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
         modifier = Modifier
           .weight(1f)
           .height(48.dp)
           .testTag("btn_obd_read_ecm")
       ) {
-        Icon(Icons.Default.Download, contentDescription = "Read ECM", tint = CyberCyan, modifier = Modifier.size(18.dp))
+        Icon(Icons.Default.Download, contentDescription = "Read ECM", modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text("Read ECM", color = CyberCyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text("ECM Read", fontWeight = FontWeight.Black, fontSize = 13.sp)
       }
       OutlinedButton(
         onClick = onWriteEcm,
-        enabled = !isScanningObd && !isAutoConnectingObdx,
+        enabled = !isScanningObd && !isAutoConnectingObdx && !isRunningGmClass2,
         modifier = Modifier
           .weight(1f)
           .height(48.dp)
@@ -424,6 +431,19 @@ fun ObdDiagnosticsView(
         Text("Write ECM", color = NeonAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp)
       }
     }
+
+    // 2B. GM CLASS 2 (SAE J1850 VPW) AT INIT, MODE 09 & 2CFE4A DYNAMIC READ CONSOLE
+    GmClass2VpwCard(
+      isBusy = isScanningObd || isAutoConnectingObdx,
+      isRunning = isRunningGmClass2,
+      hasLiveAdapter = selectedAdapter?.isPhysicalLiveDevice == true || obdxVerifiedConnected,
+      progressText = gmClass2ProgressText,
+      logLines = gmClass2LogLines,
+      onRunSequence = onRunGmClass2Sequence,
+      onStopSequence = onStopGmClass2Sequence,
+      onCopyLog = onCopyGmClass2Log,
+      onReadEcm = onReadEcm,
+    )
 
     if (isScanningObd || scanStageLabel.isNotBlank()) {
       Card(
@@ -876,6 +896,197 @@ fun ObdDiagnosticsView(
       },
       modifier = Modifier.testTag("dialog_confirm_clear_obd")
     )
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GmClass2VpwCard(
+  isBusy: Boolean,
+  isRunning: Boolean,
+  hasLiveAdapter: Boolean,
+  progressText: String,
+  logLines: List<String>,
+  onRunSequence: (label: String, commands: List<String>) -> Unit,
+  onStopSequence: () -> Unit,
+  onCopyLog: () -> Unit,
+  onReadEcm: () -> Unit,
+) {
+  var showLog by remember { mutableStateOf(false) }
+
+  Card(
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.45f)),
+    modifier = Modifier.fillMaxWidth().testTag("gm_class2_vpw_card")
+  ) {
+    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "GM Class 2 VPW (J1850) & Node 0x98 Sweep",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, color = CyberCyan)
+          )
+          Text(
+            text = "AT D/AL/H1/S1/TP 2 • Mode 09 (02/04/06) • 2CFE4A 3701–3800",
+            fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+        if (logLines.isNotEmpty()) {
+          IconButton(
+            onClick = onCopyLog,
+            modifier = Modifier.testTag("btn_copy_gm_class2_log")
+          ) {
+            Icon(Icons.Default.ContentCopy, contentDescription = "Copy GM Class 2 TX/RX log", tint = CyberCyan, modifier = Modifier.size(18.dp))
+          }
+        }
+      }
+
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        OutlinedButton(
+          onClick = {
+            onRunSequence(
+              "GM Class 2 Init (5 AT)",
+              com.example.model.ObdxProtocol.buildGmClass2VpwInitCommands()
+            )
+          },
+          enabled = hasLiveAdapter && !isBusy && !isRunning,
+          modifier = Modifier.height(48.dp).testTag("btn_gm_vpw_init_5at")
+        ) {
+          Text("Init (5 AT)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+
+        OutlinedButton(
+          onClick = {
+            onRunSequence(
+              "Mode 09 Info",
+              com.example.model.ObdxProtocol.buildMode09InfoSequence()
+            )
+          },
+          enabled = hasLiveAdapter && !isBusy && !isRunning,
+          modifier = Modifier.height(48.dp).testTag("btn_gm_mode09_info")
+        ) {
+          Text("Mode 09 Info", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+
+        OutlinedButton(
+          onClick = {
+            showLog = true
+            onRunSequence(
+              "Node 98 2CFE4A Sweep",
+              com.example.model.ObdxProtocol.buildGmClass2DynamicReadRangeCommands()
+            )
+          },
+          enabled = hasLiveAdapter && !isBusy && !isRunning,
+          modifier = Modifier.height(48.dp).testTag("btn_gm_node98_sweep")
+        ) {
+          Text("2CFE4A 3701–3800", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Button(
+          onClick = {
+            showLog = true
+            onRunSequence(
+              "GM Class 2 Full (267)",
+              com.example.model.ObdxProtocol.buildGmClass2VpwFullSequence()
+            )
+          },
+          enabled = hasLiveAdapter && !isBusy && !isRunning,
+          colors = ButtonDefaults.buttonColors(containerColor = NeonEmerald, contentColor = Color.Black),
+          modifier = Modifier.height(48.dp).testTag("btn_gm_vpw_run_all")
+        ) {
+          Text("Run All (267)", fontSize = 12.sp, fontWeight = FontWeight.Black)
+        }
+
+        Button(
+          onClick = onReadEcm,
+          enabled = !isBusy && !isRunning,
+          colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
+          modifier = Modifier.height(48.dp).testTag("btn_gm_card_ecm_read")
+        ) {
+          Icon(Icons.Default.Download, contentDescription = "ECM Read", modifier = Modifier.size(16.dp))
+          Spacer(Modifier.width(4.dp))
+          Text("ECM Read", fontSize = 12.sp, fontWeight = FontWeight.Black)
+        }
+
+        if (isRunning) {
+          Button(
+            onClick = onStopSequence,
+            colors = ButtonDefaults.buttonColors(containerColor = NeonRose, contentColor = Color.White),
+            modifier = Modifier.height(48.dp).testTag("btn_gm_vpw_stop")
+          ) {
+            Text("Stop", fontSize = 12.sp, fontWeight = FontWeight.Black)
+          }
+        }
+      }
+
+      if (isRunning) {
+        LinearProgressIndicator(
+          modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+          color = CyberCyan
+        )
+      }
+
+      if (progressText.isNotBlank()) {
+        Text(
+          text = progressText,
+          fontSize = 11.sp,
+          fontFamily = FontFamily.Monospace,
+          color = if (isRunning) CyberCyan else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+
+      if (logLines.isNotEmpty()) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { showLog = !showLog }
+            .padding(vertical = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = "Live TX/RX Log (${logLines.size})",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = CyberCyan
+          )
+          Icon(
+            imageVector = if (showLog) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            contentDescription = "Toggle GM Class 2 log",
+            tint = CyberCyan
+          )
+        }
+        AnimatedVisibility(visible = showLog) {
+          Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(6.dp))
+              .background(MaterialTheme.colorScheme.surfaceVariant)
+              .padding(8.dp)
+          ) {
+            logLines.takeLast(80).forEach { line ->
+              Text(
+                text = line,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                color = NeonEmerald
+              )
+            }
+          }
+        }
+      }
+    }
   }
 }
 
